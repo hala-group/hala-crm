@@ -23,6 +23,8 @@ export class RealtimeService {
   private readonly callHistory = inject(CallHistoryStore);
   private socket?: Socket;
   readonly typing = signal<{ conversationId: string; userId: string } | null>(null);
+  readonly followUpAlerts = signal<{ id: string; followUpId: string; accountId: string; dueAt: string }[]>([]);
+  readonly dailyFollowUpAlerts = signal<{ id: string; date: string; todayCount: number; overdueCount: number }[]>([]);
 
   start(token: string): void {
     this.stop();
@@ -48,19 +50,38 @@ export class RealtimeService {
       if ('messageId' in event) this.messages.mediaReady(event.messageId, event.mediaId);
       else this.messages.upsert(event);
     });
-    socket.on('message:status', (event: { messageId: string; conversationId?: string; status: MessageView['status']; waMessageId?: string; failureReason?: string }) => {
+    socket.on('message:status', (event: { messageId: string; conversationId?: string; status: MessageView['status']; waMessageId?: string; failureReason?: string; sentByUserName?: string; lastInteractionAt?: string }) => {
       this.messages.updateStatus(event);
-      if (event.conversationId) this.inbox.updateLastMessageStatus(event.conversationId, event.status);
+      if (event.conversationId) {
+        this.inbox.updateLastMessageStatus(event.conversationId, event.status);
+        if (event.status !== 'failed' && event.sentByUserName) {
+          this.inbox.updateLastResponderName(event.conversationId, event.sentByUserName);
+        }
+        if (event.status === 'sent' && event.lastInteractionAt) {
+          this.inbox.updateContactInteraction(event.conversationId, event.lastInteractionAt);
+        }
+      }
+    });
+    socket.on('contact:interaction', (event: { conversationId: string; lastInteractionAt: string; lastCallAt?: string }) => {
+      this.inbox.updateContactInteraction(event.conversationId, event.lastInteractionAt, event.lastCallAt);
     });
     socket.on('call:incoming', (event: CallEvent) => { this.callAlerts.receive(event, 'incoming'); void this.callHistory.load(); void this.inbox.load(); });
     socket.on('call:missed', (event: CallEvent) => { this.callAlerts.receive(event, 'missed'); void this.callHistory.load(); void this.inbox.load(); });
+    socket.on('followup:reminder', (event: { followUpId: string; accountId: string; dueAt: string }) => {
+      this.followUpAlerts.update(alerts => [{ ...event, id: `${event.followUpId}:${event.dueAt}` }, ...alerts].slice(0, 5));
+    });
+    socket.on('followup:daily-summary', (event: { summaryId: string; date: string; todayCount: number; overdueCount: number }) => {
+      this.dailyFollowUpAlerts.update(alerts => [{ ...event, id: event.summaryId }, ...alerts].slice(0, 3));
+    });
     socket.on('typing:start', (event: { conversationId: string; userId: string }) => this.typing.set(event));
     socket.on('typing:stop', (event: { conversationId: string }) => {
       if (this.typing()?.conversationId === event.conversationId) this.typing.set(null);
     });
   }
 
-  stop(): void { this.socket?.disconnect(); this.socket = undefined; this.callAlerts.clear(); this.callHistory.clear(); }
+  dismissFollowUpAlert(id: string): void { this.followUpAlerts.update(alerts => alerts.filter(alert => alert.id !== id)); }
+  dismissDailyFollowUpAlert(id: string): void { this.dailyFollowUpAlerts.update(alerts => alerts.filter(alert => alert.id !== id)); }
+  stop(): void { this.socket?.disconnect(); this.socket = undefined; this.callAlerts.clear(); this.callHistory.clear(); this.followUpAlerts.set([]); this.dailyFollowUpAlerts.set([]); }
   setTyping(conversationId: string, active: boolean): void {
     this.socket?.emit(active ? 'typing:start' : 'typing:stop', { conversationId });
   }

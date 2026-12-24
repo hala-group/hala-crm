@@ -98,6 +98,7 @@ export interface MessageView {
   _id: string; tenantId: string; accountId: string; conversationId: string; contactId: string;
   waMessageId: string; direction: 'in' | 'out'; type: MessageType; timestamp: string;
   clientMessageId?: string; failureReason?: string;
+  sentByUserId?: string; sentByUserName?: string;
   sender?: { contactId: string; name?: string; waId: string; phoneE164?: string };
   editedAt?: string; revokedAt?: string;
   text?: string; caption?: string; mediaId?: string;
@@ -117,9 +118,12 @@ export interface ConversationView {
   _id: string; tenantId: string; accountId: string; contactId: string;
   contactName: string; contactWaId: string; status: 'open' | 'archived';
   contactPhoneE164?: string; contactAbout?: string | null;
+  contactOwnerUserId?: string | null; contactOwnerName?: string;
+  lastInteractionAt?: string;
   commonGroups?: { id: string; name: string }[];
   profileStatus?: 'pending' | 'ready' | 'unavailable' | 'failed'; profileCheckedAt?: string;
   assignedUserId?: string | null; lastMessageAt: string; lastMessagePreview: string;
+  lastResponderName?: string;
   lastCallAt?: string;
   lastMessageType: MessageType; lastMessageDirection: 'in' | 'out';
   lastMessageStatus?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -131,6 +135,8 @@ export interface CallView {
   _id: string; accountId: string; contactId: string; direction: 'in' | 'out';
   isVideo: boolean; status: 'ringing' | 'missed' | 'rejected' | 'accepted' | 'ended';
   startedAt: string; endedAt?: string;
+  manualAttributionEnabled?: boolean;
+  handlingAttributions?: CallHandlingAttributionView[];
   contact?: {
     _id: string;
     displayName?: string;
@@ -148,12 +154,71 @@ export interface CallView {
   conversationId?: string;
 }
 
+export interface CallHandlingAttributionView {
+  claimId: string;
+  handlerUserId: string;
+  handlerName: string;
+  claimedByUserId: string;
+  claimedByName: string;
+  claimedAt: string;
+  reviewStatus: 'pending' | 'approved' | 'rejected';
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+}
+
+export interface FollowUpView {
+  _id: string;
+  tenantId: string;
+  accountId: string;
+  contactId: string;
+  contactName: string;
+  contactPhone?: string;
+  ownerUserId: string;
+  ownerName: string;
+  createdByUserId: string;
+  dueAt: string;
+  note: string;
+  status: 'open' | 'completed';
+  outcome?: 'contacted' | 'no_answer' | 'closed';
+  closedAt?: string;
+  closedByUserId?: string;
+  closedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+  changes: { action: string; actorUserId: string; actorName?: string; at: string; before?: Record<string, unknown>; after?: Record<string, unknown> }[];
+  reminderNotifiedAt?: string;
+  reminderReadAt?: string;
+}
+
+export interface FollowUpNotificationView {
+  _id: string;
+  kind: 'overdue' | 'daily_summary';
+  title: string;
+  body: string;
+  followUpId?: string;
+  accountId?: string;
+  createdAt: string;
+  readAt?: string;
+}
+
+export interface FollowUpDailySummaryView {
+  date: string;
+  todayCount: number;
+  overdueCount: number;
+  createdAt?: string;
+}
+
 export type DomainEvent =
   | { type: 'message.created'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; message: MessageView }
   | { type: 'message.media_ready'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; messageId: string; mediaId: string }
-  | { type: 'message.status'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; failureReason?: string; waMessageId?: string }
+  | { type: 'message.status'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; failureReason?: string; waMessageId?: string; sentByUserName?: string; lastInteractionAt?: string }
   | { type: 'message.updated'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; message: MessageView }
   | { type: 'typing'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; userId: string; active: boolean }
   | { type: 'conversation.updated'; tenantId: string; accountId: string; conversation: ConversationView }
+  | { type: 'followup.reminder'; tenantId: string; accountId: string; userId: string; followUpId: string; dueAt: string }
+  | { type: 'followup.daily_summary'; tenantId: string; userId: string; summaryId: string; localDate: string }
+  | { type: 'contact.interaction'; tenantId: string; accountId: string; conversationId: string; lastInteractionAt: string; lastCallAt?: string }
   | { type: 'conversation.assigned'; tenantId: string; accountId: string; conversationId: string; assignedUserId: string; eventId: string }
   | { type: 'call.incoming' | 'call.missed'; tenantId: string; accountId: string; callId: string; waCallId: string; contactId: string; isVideo: boolean };

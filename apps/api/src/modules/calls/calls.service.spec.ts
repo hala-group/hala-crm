@@ -21,7 +21,8 @@ describe('CallsService', () => {
     const access = { resolve: vi.fn().mockResolvedValue({ all: false, accounts: new Map([['account-1', 'view']]) }) };
     const service = new CallsService(
       calls as unknown as Model<CallRecord>, users as unknown as Model<UserRecord>,
-      roles as unknown as Model<RoleRecord>, access as unknown as AccountAccessService
+      roles as unknown as Model<RoleRecord>, access as unknown as AccountAccessService,
+      { record: vi.fn() } as never, { get: () => ({}) } as never
     );
 
     expect(await service.canReadForUser(tenantId, userId, callId)).toBe(true);
@@ -49,10 +50,10 @@ describe('CallsService', () => {
     const principal = { ability } as Principal;
     const service = new CallsService(
       calls as unknown as Model<CallRecord>, {} as Model<UserRecord>, {} as Model<RoleRecord>,
-      {} as AccountAccessService
+      {} as AccountAccessService, { record: vi.fn() } as never, { get: () => ({}) } as never
     );
 
-    expect(await service.list(principal)).toEqual([call]);
+    expect(await service.list(principal)).toMatchObject([{ _id: call._id.toString(), accountId }]);
     expect(calls.find).toHaveBeenCalledOnce();
     const filter = calls.find.mock.calls[0][0] as { $and: Record<string, unknown>[] };
     expect(filter.$and[0]).toEqual({
@@ -91,7 +92,8 @@ describe('CallsService', () => {
     const principal = { ability } as Principal;
     const service = new CallsService(
       calls as unknown as Model<CallRecord>, {} as Model<UserRecord>, {} as Model<RoleRecord>,
-      {} as AccountAccessService, contacts as any, accounts as any, conversations as any
+      {} as AccountAccessService, { record: vi.fn() } as never, { get: () => ({}) } as never,
+      contacts as any, accounts as any, conversations as any
     );
 
     const result = await service.list(principal);

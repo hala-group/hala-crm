@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { canOpenEmailPage } from '../../core/permission.guard';
 import { PermissionsStore } from '../../core/permissions.store';
+import { NavigationIconComponent } from '../../layout/navigation-icon.component';
 
 @Component({
   selector: 'hala-home-dashboard',
-  imports: [RouterLink],
+  imports: [RouterLink, NavigationIconComponent],
   template: `
     <section class="dashboard" aria-labelledby="dashboard-title">
       <div>
@@ -12,8 +14,13 @@ import { PermissionsStore } from '../../core/permissions.store';
           <h1>مرحبًا، {{ me.name }}</h1>
           <p>الدور: {{ me.role.name }}</p>
         }
-        <h2 id="dashboard-title">ابدأ من هنا</h2>
-        <p>اختر قسماً للمتابعة في Hala CRM.</p>
+        <h2 id="dashboard-title">{{ hasNumber() ? 'ابدأ من هنا' : 'لا توجد أقسام متاحة لك بعد' }}</h2>
+        @if (hasNumber()) { <p>اختر قسماً للمتابعة في Hala CRM.</p> }
+        @if (permissions.me(); as me) {
+          @if (me && !hasNumber()) {
+            <p class="access-help" role="status">لا يوجد رقم واتساب معيّن لحسابك بعد. تواصل مع مدير النظام ليمنحك الوصول إلى رقم، وستظهر لك المحادثات بعدها مباشرة.</p>
+          }
+        }
       </div>
 
       <div class="cards">
@@ -24,7 +31,8 @@ import { PermissionsStore } from '../../core/permissions.store';
             <span>اعرض المحادثات والرسائل الواردة والصادرة.</span>
           </a>
         }
-        @if (permissions.can('accounts:read')) {
+        @if (permissions.can('accounts:create') || permissions.can('accounts:update') || permissions.can('accounts:delete') ||
+          permissions.can('accounts:connect') || permissions.can('accounts:members')) {
           <a class="card" routerLink="/accounts">
             <span class="icon-wrap" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg></span>
             <strong>أرقام واتساب</strong>
@@ -36,6 +44,34 @@ import { PermissionsStore } from '../../core/permissions.store';
             <span class="icon-wrap" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.35 1.9.69 2.8a2 2 0 0 1-.45 2.11L8.08 9.92a16 16 0 0 0 6 6l1.29-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.57 2.8.69A2 2 0 0 1 22 16.92Z"/></svg></span>
             <strong>المكالمات</strong>
             <span>راجع سجل المكالمات الواردة والفائتة.</span>
+          </a>
+        }
+        @if (permissions.feature('follow-ups') && (permissions.can('followups:read') || permissions.can('followups:read_all'))) {
+          <a class="card" routerLink="/follow-ups">
+            <span class="icon-wrap" aria-hidden="true"><hala-navigation-icon name="followups" /></span>
+            <strong>المتابعات</strong>
+            <span>راجع متابعات اليوم والمتأخرة والقادمة.</span>
+          </a>
+        }
+        @if (permissions.feature('companies-import') && (permissions.can('companies:read') || permissions.can('companies:read_all'))) {
+          <a class="card" routerLink="/companies">
+            <span class="icon-wrap" aria-hidden="true"><hala-navigation-icon name="companies" /></span>
+            <strong>الشركات</strong>
+            <span>ابحث في الشركات المسندة وابدأ التواصل معها.</span>
+          </a>
+        }
+        @if (permissions.feature('reports') && permissions.can('reports:read')) {
+          <a class="card" routerLink="/reports">
+            <span class="icon-wrap" aria-hidden="true"><hala-navigation-icon name="reports" /></span>
+            <strong>التقارير</strong>
+            <span>تابع أزمنة الرد والمتابعات والمكالمات الفائتة.</span>
+          </a>
+        }
+        @if (canOpenEmailPage(permissions)) {
+          <a class="card" routerLink="/emails">
+            <span class="icon-wrap" aria-hidden="true"><hala-navigation-icon name="email" /></span>
+            <strong>البريد</strong>
+            <span>أعد صندوق البريد وراجع الرسائل غير المرتبطة.</span>
           </a>
         }
         @if (permissions.can('users:read')) {
@@ -66,6 +102,7 @@ import { PermissionsStore } from '../../core/permissions.store';
     .dashboard { display: grid; gap: 1.25rem; }
     h2 { margin: 0 0 .35rem; }
     p { margin: 0; color: #557069; }
+    .access-help { max-width: 56rem; margin-block-start: .75rem; padding: .85rem 1rem; border: 1px solid #f0d795; border-radius: .75rem; background: #fff9e8; color: #684f13; line-height: 1.6; }
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
     .card { display: grid; align-content: start; gap: .65rem; min-height: 10rem; padding: 1.25rem; border: 1px solid #d7e5df; border-radius: 1rem; background: white; color: #19342e; text-decoration: none; box-shadow: 0 8px 28px #123e3508; transition: transform .15s ease, box-shadow .15s ease; }
     .card:hover, .card:focus-visible { transform: translateY(-2px); box-shadow: 0 10px 28px #123e3518; }
@@ -76,4 +113,9 @@ import { PermissionsStore } from '../../core/permissions.store';
 })
 export class HomeDashboardComponent {
   readonly permissions = inject(PermissionsStore);
+  readonly canOpenEmailPage = canOpenEmailPage;
+  hasNumber(): boolean {
+    const me = this.permissions.me();
+    return Boolean(me && (me.accountMemberships.length || me.role.permissions.includes('accounts:access_all')));
+  }
 }

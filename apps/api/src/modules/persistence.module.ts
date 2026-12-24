@@ -10,6 +10,11 @@ import { contactSchema, contactAvatarSchema, conversationSchema, messageSchema, 
 import { callSchema } from './calls/call.schema.js';
 import { callPushSubscriptionSchema } from './calls/call-push.schema.js';
 import { messagePushInstallationSchema } from './message-push/message-push.schema.js';
+import { followUpSchema } from './follow-ups/follow-up.schema.js';
+import { followUpDailySummarySchema } from './follow-ups/follow-up-summary.schema.js';
+import { companySchema, companyImportBatchSchema } from './companies/company.schema.js';
+import { reportSettingsSchema } from './reports/report-settings.schema.js';
+import { emailMailboxSchema, emailMessageSchema } from './emails/email.schema.js';
 
 export const modelDefinitions = [
   { name: 'Tenant', schema: tenantSchema },
@@ -28,7 +33,14 @@ export const modelDefinitions = [
   { name: 'Media', schema: mediaSchema },
   { name: 'Call', schema: callSchema },
   { name: 'CallPushSubscription', schema: callPushSubscriptionSchema },
-  { name: 'MessagePushInstallation', schema: messagePushInstallationSchema }
+  { name: 'MessagePushInstallation', schema: messagePushInstallationSchema },
+  { name: 'FollowUp', schema: followUpSchema },
+  { name: 'FollowUpDailySummary', schema: followUpDailySummarySchema },
+  { name: 'Company', schema: companySchema },
+  { name: 'CompanyImportBatch', schema: companyImportBatchSchema },
+  { name: 'ReportSettings', schema: reportSettingsSchema },
+  { name: 'EmailMailbox', schema: emailMailboxSchema },
+  { name: 'EmailMessage', schema: emailMessageSchema }
 ];
 
 @Module({

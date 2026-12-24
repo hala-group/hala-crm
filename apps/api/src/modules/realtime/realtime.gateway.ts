@@ -13,11 +13,13 @@ import { type RoleRecord } from '../roles/role.schema.js';
 import { type RefreshSessionRecord } from '../auth/auth.schema.js';
 import { type WhatsAppAccountRecord } from '../whatsapp-accounts/account.schema.js';
 import { type ConversationRecord } from '../inbox/inbox.schema.js';
+import { type FollowUpRecord } from '../follow-ups/follow-up.schema.js';
 import { AccountAccessService } from '../access/account-access.service.js';
 import { RedisBusService } from '../access/redis-bus.service.js';
 import { CallsService } from '../calls/calls.service.js';
 import { CallPushService } from '../calls/call-push.service.js';
 import { MessagePushService } from '../message-push/message-push.service.js';
+import { FollowUpsService } from '../follow-ups/follow-ups.service.js';
 
 interface Claims { sub: string; tenantId: string; sid: string; typ: string }
 
@@ -33,16 +35,21 @@ export class RealtimeGateway implements OnGatewayConnection, OnModuleDestroy {
     @InjectModel('RefreshSession') private readonly sessions: Model<RefreshSessionRecord>,
     @InjectModel('WhatsAppAccount') private readonly accounts: Model<WhatsAppAccountRecord>,
     @InjectModel('Conversation') private readonly conversations: Model<ConversationRecord>,
+    @InjectModel('FollowUp') private readonly followUps: Model<FollowUpRecord>,
     @Inject(AccountAccessService) private readonly access: AccountAccessService,
     @Inject(RedisBusService) private readonly bus: RedisBusService,
     @Inject(CallsService) private readonly calls: CallsService,
     @Inject(CallPushService) private readonly callPush: CallPushService,
-    @Inject(MessagePushService) private readonly messagePush: MessagePushService
+    @Inject(MessagePushService) private readonly messagePush: MessagePushService,
+    @Inject(FollowUpsService) private readonly followUpService: FollowUpsService
   ) {
     this.stopListening = this.bus.listen(event => {
       if (event.type === 'access.changed') return this.refreshUser(event.userId, event.tenantId);
       else if (event.type === 'account.deleted') return this.removeDeletedAccount(event.accountId, event.tenantId);
       else if (event.type === 'call.incoming' || event.type === 'call.missed') return this.broadcastCall(event);
+      else if (event.type === 'followup.reminder') return this.broadcastFollowUpReminder(event);
+      else if (event.type === 'followup.daily_summary') return this.broadcastFollowUpSummary(event);
+      else if (event.type === 'contact.interaction') return this.broadcastContactInteraction(event);
       else if (event.type === 'message.created') {
         void this.messagePush.deliver(event);
         return this.broadcastDomainEvent(event);
@@ -105,7 +112,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnModuleDestroy {
   private async refreshUser(userId: string, tenantId: string): Promise<void> {
     if (!this.server) return;
     for (const client of this.server.sockets.values()) {
-      if (client.data['userId'] !== userId || client.data['tenantId'] !== tenantId) continue;
+      if ((userId !== '*' && client.data['userId'] !== userId) || client.data['tenantId'] !== tenantId) continue;
       try {
         await this.assignRooms(client, client.data['token'] as string);
         client.emit('access:updated', { accountIds: [...client.rooms].filter(room => room.startsWith('account:') && !room.endsWith(':manage')) });
@@ -151,6 +158,55 @@ export class RealtimeGateway implements OnGatewayConnection, OnModuleDestroy {
       if (!userId) continue;
       const visible = await this.calls.canReadForUser(event.tenantId, userId, event.callId);
       if (visible) client.emit(event.type === 'call.incoming' ? 'call:incoming' : 'call:missed', event);
+    }
+  }
+
+  private async broadcastFollowUpReminder(event: Extract<DomainEvent, { type: 'followup.reminder' }>): Promise<void> {
+    if (!this.server) return;
+    for (const client of this.server.sockets.values()) {
+      if (client.data['tenantId'] !== event.tenantId || client.data['userId'] !== event.userId) continue;
+      const token = client.data['token'];
+      if (typeof token !== 'string') continue;
+      try {
+        const current = await this.authorize(token);
+        if (!current.ability.can('read', subject('FollowUp', { tenantId: event.tenantId,
+          accountId: event.accountId, ownerUserId: event.userId }))) continue;
+        const visible = await runInTenant(event.tenantId, async () => this.followUps.exists({ $and: [
+          { _id: event.followUpId, tenantId: event.tenantId, accountId: event.accountId,
+            ownerUserId: event.userId, status: 'open', dueAt: new Date(event.dueAt) },
+          accessibleBy(current.ability, 'read').ofType('FollowUp')
+        ] }));
+        if (visible) client.emit('followup:reminder', { followUpId: event.followUpId, accountId: event.accountId, dueAt: event.dueAt });
+      } catch { /* A reminder is dropped when current authentication or access cannot be confirmed. */ }
+    }
+  }
+
+  private async broadcastFollowUpSummary(event: Extract<DomainEvent, { type: 'followup.daily_summary' }>): Promise<void> {
+    if (!this.server) return;
+    for (const client of this.server.sockets.values()) {
+      if (client.data['tenantId'] !== event.tenantId || client.data['userId'] !== event.userId) continue;
+      const token = client.data['token'];
+      if (typeof token !== 'string') continue;
+      try {
+        const current = await this.authorize(token);
+        if (!current.ability.rulesFor('read', 'FollowUp').length) continue;
+        const summary = await this.followUpService.summary({ id: event.userId, tenantId: event.tenantId, ability: current.ability });
+        client.emit('followup:daily-summary', { summaryId: event.summaryId, date: summary.date,
+          todayCount: summary.todayCount, overdueCount: summary.overdueCount });
+      } catch { /* Current authorization is required before sending an aggregate reminder. */ }
+    }
+  }
+
+  private async broadcastContactInteraction(event: Extract<DomainEvent, { type: 'contact.interaction' }>): Promise<void> {
+    if (!this.server) return;
+    for (const client of this.server.sockets.values()) {
+      if (client.data['tenantId'] !== event.tenantId || !client.rooms.has(`account:${event.accountId}`)) continue;
+      const ability = client.data['ability'] as HalaAbility | undefined;
+      if (!ability) continue;
+      const visible = await runInTenant(event.tenantId, async () => this.conversations.exists({ $and: [
+        { _id: event.conversationId, accountId: event.accountId }, accessibleBy(ability, 'read').ofType('Conversation')
+      ] }));
+      if (visible) client.emit('contact:interaction', event);
     }
   }
 

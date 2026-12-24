@@ -13,8 +13,15 @@ export class PoliciesGuard implements CanActivate {
     if (!permission) return true;
     const principal = context.switchToHttp().getRequest<AuthenticatedRequest>().principal;
     const policy = policyFor(permission);
-    if (!principal || !policy || !(principal.role.permissions.includes(permission) ||
-      (permission === 'conversations:read' && principal.role.permissions.includes('conversations:read_all'))) ||
+    const impliedPermissions: Partial<Record<Permission, Permission>> = {
+      'conversations:read': 'conversations:read_all',
+      'followups:read': 'followups:read_all',
+      'followups:manage': 'followups:manage_all',
+      'companies:read': 'companies:read_all'
+    };
+    const hasPermission = Boolean(principal && (principal.role.permissions.includes(permission) ||
+      (impliedPermissions[permission] && principal.role.permissions.includes(impliedPermissions[permission]!))));
+    if (!principal || !policy || !hasPermission ||
       (!isAccountPermission(permission) && !principal.ability.can(policy[0], subject(policy[1], { tenantId: principal.tenantId })))) {
       throw new ForbiddenException('Permission denied');
     }

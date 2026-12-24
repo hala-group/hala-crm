@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { accessibleBy } from '@casl/mongoose';
 import { type Model, Types } from 'mongoose';
@@ -14,6 +14,7 @@ import { AccountCommandService } from '../whatsapp-accounts/account-command.serv
 import { type WhatsAppAccountRecord } from '../whatsapp-accounts/account.schema.js';
 import { type ContactRecord, type ConversationRecord, type MediaRecord, type MessageRecord } from './inbox.schema.js';
 import { InboxService } from './inbox.service.js';
+import { type CompanyRecord } from '../companies/company.schema.js';
 
 type ConversationDoc = ConversationRecord & { _id: Types.ObjectId };
 type MessageDoc = MessageRecord & { _id: Types.ObjectId };
@@ -36,22 +37,64 @@ export class MessagesService {
     @InjectModel('Conversation') private readonly conversations: Model<ConversationRecord>,
     @InjectModel('Message') private readonly messages: Model<MessageRecord>,
     @InjectModel('Media') private readonly media: Model<MediaRecord>,
-    private readonly inbox: InboxService,
-    private readonly commands: AccountCommandService,
-    private readonly audit: AuditService,
-    private readonly bus: RedisBusService
+    @Inject(InboxService) private readonly inbox: InboxService,
+    @Inject(AccountCommandService) private readonly commands: AccountCommandService,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(RedisBusService) private readonly bus: RedisBusService,
+    @Optional() @InjectModel('Company') private readonly companies?: Model<CompanyRecord>
   ) {}
 
   private async account(principal: Principal, id: string) {
     const account = await this.accounts.findOne({ $and: [{ _id: id }, accessibleBy(principal.ability, 'read').ofType('WhatsAppAccount')] });
     if (!account) throw new NotFoundException('Account not found');
     if (account.cleanup) throw new ConflictException('Account cleanup in progress');
+    if (account.isDisabled) throw new ConflictException('Account is disabled');
     return account;
   }
 
   private assertCapability(provider: 'baileys' | 'cloud_api', capability: ProviderCapability): void {
     const supported = provider === 'baileys' ? BAILEYS_CAPABILITIES : CLOUD_API_CAPABILITIES;
     if (!supported.includes(capability)) throw new UnprocessableEntityException({ code: 'UNSUPPORTED_BY_PROVIDER', capability });
+  }
+
+  /**
+   * WhatsApp may already know this phone under a LID identity. Reuse that contact so the first outbound
+   * message lands in the conversation where the customer's replies arrive.
+   */
+  private async existingContact(accountId: string, waId: string) {
+    const phone = /^([1-9]\d{5,15})@s\.whatsapp\.net$/.exec(waId)?.[1];
+    if (!phone) return this.contacts.findOne({ waId });
+    const candidates = await this.contacts.find({ $or: [{ waId }, { phoneE164: `+${phone}` }], isGroup: { $ne: true } }).limit(10);
+    if (candidates.length < 2) return candidates[0] ?? null;
+    const conversations = await this.conversations.find({ accountId, contactId: { $in: candidates.map(contact => contact._id) } })
+      .select('contactId lastMessageAt').sort({ lastMessageAt: -1 }).lean();
+    const lidFirst = [...candidates].sort((a, b) => Number(b.waId.endsWith('@lid')) - Number(a.waId.endsWith('@lid')));
+    const used = new Set(conversations.map(conversation => conversation.contactId.toString()));
+    return lidFirst.find(contact => used.has(contact._id.toString())) ?? lidFirst[0] ?? null;
+  }
+
+  /** Carries an imported company's details to the contact on first outreach, without replacing existing values. */
+  private async applyCompanyDetails(principal: Principal, accountId: string,
+    contact: ContactRecord & { _id: Types.ObjectId }): Promise<{ ownedBySender: boolean }> {
+    if (!this.companies || !contact.phoneE164 || !principal.ability.rulesFor('read', 'Company').length) return { ownedBySender: false };
+    const matches = await this.companies.find({ $and: [accessibleBy(principal.ability, 'read').ofType('Company'),
+      { accountId: new Types.ObjectId(accountId), normalizedWhatsApp: contact.phoneE164 }] }).limit(2).lean();
+    const company = matches.length === 1 ? matches[0] : undefined;
+    if (!company) return { ownedBySender: false };
+    const set: Record<string, unknown> = {};
+    if (!contact.displayName) set['displayName'] = company.companyName;
+    if (!contact.ownerUserId && company.ownerUserId) {
+      set['ownerUserId'] = company.ownerUserId; set['ownerUserName'] = company.ownerName;
+    }
+    const addEmail = company.normalizedEmail && !contact.emails?.includes(company.normalizedEmail) ? company.normalizedEmail : undefined;
+    if (Object.keys(set).length || addEmail) {
+      await this.contacts.updateOne({ _id: contact._id }, { ...(Object.keys(set).length ? { $set: set } : {}),
+        ...(addEmail ? { $addToSet: { emails: addEmail } } : {}) });
+      await this.audit.record(principal.id, 'contact.company.link', 'Contact', contact._id.toString(), {
+        accountId, companyId: company._id.toString(), fields: [...Object.keys(set), ...(addEmail ? ['emails'] : [])]
+      });
+    }
+    return { ownedBySender: company.ownerUserId?.toString() === principal.id };
   }
 
   private async resolveConversation(principal: Principal, input: OutgoingMessageInput): Promise<ConversationDoc> {
@@ -61,7 +104,7 @@ export class MessagesService {
       return conversation;
     }
     const waId = jidFor(input.to!);
-    let contact = await this.contacts.findOne({ waId });
+    let contact = await this.existingContact(input.accountId, waId);
     if (!contact) {
       try { contact = await this.contacts.create({ tenantId: new Types.ObjectId(principal.tenantId), waId,
         phoneE164: waId.endsWith('@s.whatsapp.net') ? `+${waId.split('@')[0]}` : undefined,
@@ -69,12 +112,14 @@ export class MessagesService {
       catch { contact = await this.contacts.findOne({ waId }); }
     }
     if (!contact) throw new Error('Contact create failed');
+    const { ownedBySender } = await this.applyCompanyDetails(principal, input.accountId, contact);
     let conversation = await this.conversations.findOne({ accountId: input.accountId, contactId: contact._id });
     if (!conversation) {
       try { conversation = await this.conversations.create({ tenantId: new Types.ObjectId(principal.tenantId),
         accountId: new Types.ObjectId(input.accountId), contactId: contact._id, status: 'open',
         lastMessageAt: new Date(), lastMessagePreview: '', lastMessageType: input.type,
-        lastMessageDirection: 'out', unreadCount: 0 }); }
+        lastMessageDirection: 'out', unreadCount: 0,
+        ...(ownedBySender ? { assignedUserId: new Types.ObjectId(principal.id) } : {}) }); }
       catch { conversation = await this.conversations.findOne({ accountId: input.accountId, contactId: contact._id }); }
     }
     if (!conversation) throw new Error('Conversation create failed');
@@ -120,8 +165,17 @@ export class MessagesService {
       const asset = await this.media.findOne({ _id: 'mediaId' in input ? input.mediaId : undefined, accountId: input.accountId, status: 'ready' });
       if (!asset) throw new NotFoundException('Media not found');
     }
+    const replay = async (record: MessageDoc) => {
+      const conversationId = record.conversationId.toString();
+      if (record.sentByUserId?.toString() !== principal.id ||
+          (input.conversationId && conversationId !== input.conversationId)) {
+        throw new ConflictException('Message identifier already used');
+      }
+      await this.inbox.getConversation(principal, conversationId);
+      return this.inbox.messageView(record);
+    };
     const existing = await this.messages.findOne({ accountId: input.accountId, clientMessageId: input.clientMessageId }).lean();
-    if (existing) return this.inbox.messageView(existing);
+    if (existing) return replay(existing);
     if (!(await this.bus.consume(`rate:send:${principal.tenantId}:${principal.id}:${input.accountId}`, 60, 60))) {
       throw new ThrottlerException('Message rate limit exceeded');
     }
@@ -150,10 +204,10 @@ export class MessagesService {
         reaction: reaction ? { targetWaMessageId: reaction.waMessageId, emoji: input.type === 'reaction' ? input.emoji : '' } : undefined,
         quotedWaMessageId: quoted?.waMessageId, mentions: input.mentions, forwarded,
         outbound: input, status: 'pending', statusHistory: [{ status: 'pending', at: now }],
-        sentByUserId: new Types.ObjectId(principal.id), timestamp: now });
+        sentByUserId: new Types.ObjectId(principal.id), sentByUserName: principal.name || 'غير محدد', timestamp: now });
     } catch (error) {
       const duplicate = await this.messages.findOne({ accountId: input.accountId, clientMessageId: input.clientMessageId }).lean();
-      if (duplicate) return this.inbox.messageView(duplicate);
+      if (duplicate) return replay(duplicate);
       throw error;
     }
     if ('mediaId' in input) {

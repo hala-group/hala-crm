@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('./core/auth.guard', () => ({ authGuard: vi.fn() }));
-vi.mock('./core/permission.guard', () => ({ permissionGuard: vi.fn(() => vi.fn()) }));
+vi.mock('./core/permission.guard', () => ({ permissionGuard: vi.fn(() => vi.fn()), accountManagementGuard: vi.fn(), emailPageGuard: vi.fn() }));
 
 import { routes } from './app.routes';
 

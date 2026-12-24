@@ -3,6 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 import { type ConversationView, type MessageSearchResultView } from '@hala/shared';
+import { PermissionsStore } from '../../core/permissions.store';
 
 interface Page {
   items: ConversationView[];
@@ -44,7 +45,7 @@ export const InboxStore = signalStore(
     messageSearchQuery: '',
     highlightMessageId: null,
   }),
-  withMethods((store, http = inject(HttpClient)) => {
+  withMethods((store, http = inject(HttpClient), permissions = inject(PermissionsStore)) => {
     let latestRequestId = 0;
     return {
       async load(reset = true): Promise<void> {
@@ -210,10 +211,11 @@ export const InboxStore = signalStore(
         const matchesStatus =
           tab === 'archived' ? conversation.status === 'archived' : conversation.status === 'open';
         const matchesUnread = tab !== 'unread' || conversation.unreadCount > 0;
+        const matchesAssignee = tab !== 'assigned_me' || conversation.assignedUserId === permissions.me()?.id;
         const matchesTag = !tag || (conversation.tags ?? []).includes(tag);
 
         const remaining = store.items().filter((item) => item._id !== conversation._id);
-        if (matchesStatus && matchesUnread && matchesTag) {
+        if (matchesStatus && matchesUnread && matchesAssignee && matchesTag) {
           patchState(store, {
             items: [conversation, ...remaining].sort((a, b) =>
               b.lastMessageAt.localeCompare(a.lastMessageAt),
@@ -229,6 +231,20 @@ export const InboxStore = signalStore(
             item._id === conversationId ? { ...item, lastMessageStatus: status } : item,
           ),
         });
+      },
+      updateLastResponderName(conversationId: string, name: string): void {
+        patchState(store, {
+          items: store.items().map((item) =>
+            item._id === conversationId ? { ...item, lastResponderName: name } : item,
+          ),
+        });
+      },
+      updateContactInteraction(conversationId: string, lastInteractionAt: string, lastCallAt?: string): void {
+        patchState(store, { items: store.items().map(item => item._id === conversationId ? {
+          ...item, lastInteractionAt: item.lastInteractionAt && item.lastInteractionAt > lastInteractionAt
+            ? item.lastInteractionAt : lastInteractionAt,
+          lastCallAt: lastCallAt && (!item.lastCallAt || item.lastCallAt < lastCallAt) ? lastCallAt : item.lastCallAt
+        } : item) });
       },
       clear(): void {
         latestRequestId++;

@@ -1,5 +1,6 @@
 export { environmentSchema, type Environment } from './schemas/environment.js';
 export * from './permissions.js';
+export * from './feature-flags.js';
 export * from './ability.js';
 export * from './schemas/accounts.js';
 export * from './provider.js';
@@ -9,5 +10,11 @@ export * from './outgoing.js';
 export * from './schemas/identity.js';
 export * from './schemas/conversations.js';
 export * from './schemas/call-push.js';
+export * from './schemas/call-handling.js';
+export * from './schemas/follow-ups.js';
+export * from './schemas/companies.js';
+export * from './schemas/audit.js';
+export * from './schemas/reports.js';
 export * from './schemas/message-push.js';
+export * from './schemas/email.js';
 export * from './schemas/cloud.js';

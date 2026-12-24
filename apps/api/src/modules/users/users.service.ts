@@ -2,8 +2,7 @@ import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundExce
 import { InjectModel } from '@nestjs/mongoose';
 import { accessibleBy } from '@casl/mongoose';
 import { type Model, Types } from 'mongoose';
-import { hash, argon2id } from 'argon2';
-import { type CreateUserInput, type InviteUserInput } from '@hala/shared';
+import { type InviteUserInput } from '@hala/shared';
 import { type Principal } from '../../common/auth.types.js';
 import { currentTenantId } from '../../common/tenant-context.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -46,34 +45,11 @@ export class UsersService {
     return this.users.find({ $and: [accessibleBy(principal.ability).ofType('User')] }).sort({ name: 1 }).lean();
   }
 
-  async create(principal: Principal, input: CreateUserInput) {
-    await this.assignableRole(principal, input.roleId);
-    const existing = await this.users.findOne({ email: input.email });
-    if (existing) throw new ConflictException('User already exists');
-    const passwordHash = await hash('123456', { type: argon2id });
-    const user = await this.users.create({
-      tenantId: new Types.ObjectId(currentTenantId()),
-      email: input.email,
-      name: input.name,
-      roleId: new Types.ObjectId(input.roleId),
-      passwordHash,
-      status: 'active'
-    });
-    await this.audit.record(principal.id, 'user.create', 'User', user._id.toString());
-    return {
-      _id: user._id.toString(),
-      id: user._id.toString(),
-      email: user.email,
-      name: user.name,
-      status: user.status,
-      roleId: user.roleId.toString()
-    };
-  }
-
   async invite(principal: Principal, input: InviteUserInput) {
     await this.assignableRole(principal, input.roleId);
     let user = await this.users.findOne({ email: input.email });
     if (user && user.status !== 'invited') throw new ConflictException('User already exists');
+    const before = user ? { name: user.name, roleId: user.roleId.toString(), status: user.status } : null;
     if (user) {
       user.name = input.name;
       user.roleId = new Types.ObjectId(input.roleId);
@@ -85,17 +61,26 @@ export class UsersService {
       });
     }
     const invitation = await this.auth.createInvitation(user._id.toString(), principal.tenantId);
-    await this.audit.record(principal.id, 'user.invite', 'User', user._id.toString());
+    await this.audit.record(principal.id, 'user.invite', 'User', user._id.toString(), {
+      affectedUserId: user._id.toString(), before,
+      after: { name: user.name, roleId: user.roleId.toString(), status: user.status }
+    });
     return { user: { id: user._id.toString(), email: user.email, name: user.name, status: user.status, roleId: user.roleId.toString() }, invitation };
   }
 
   async update(principal: Principal, id: string, input: { name?: string; roleId?: string; status?: 'active' | 'suspended' }) {
     const user = await this.users.findOne({ $and: [{ _id: id }, accessibleBy(principal.ability, 'update').ofType('User')] });
     if (!user) throw new NotFoundException();
+    const priorRole = await this.roles.findOne({ $and: [
+      { _id: user.roleId }, accessibleBy(principal.ability).ofType('Role')
+    ] }).select('_id name').lean();
+    const before = { name: user.name, roleId: user.roleId.toString(), roleName: priorRole?.name, status: user.status };
+    let nextRoleName = priorRole?.name;
     if (input.roleId && input.roleId !== user.roleId.toString()) {
-      await this.assignableRole(principal, input.roleId);
+      const nextRole = await this.assignableRole(principal, input.roleId);
       await this.assertNotLastOwner(user);
       user.roleId = new Types.ObjectId(input.roleId);
+      nextRoleName = nextRole.name;
     }
     if (input.name) user.name = input.name;
     if (input.status && input.status !== user.status) {
@@ -108,7 +93,10 @@ export class UsersService {
     }
     await user.save();
     if (input.roleId || input.status) await this.accountAccess.invalidate(principal.tenantId, id, '');
-    await this.audit.record(principal.id, 'user.update', 'User', id);
+    await this.audit.record(principal.id, 'user.update', 'User', id, {
+      affectedUserId: id, before,
+      after: { name: user.name, roleId: user.roleId.toString(), roleName: nextRoleName, status: user.status }
+    });
     return { id: user._id.toString(), email: user.email, name: user.name, roleId: user.roleId.toString(), status: user.status };
   }
 
@@ -116,11 +104,14 @@ export class UsersService {
     const user = await this.users.findOne({ $and: [{ _id: id }, accessibleBy(principal.ability, 'update').ofType('User')] });
     if (!user) throw new NotFoundException();
     await this.assertNotLastOwner(user);
+    const before = { roleId: user.roleId.toString(), status: user.status };
     user.status = 'suspended';
     await user.save();
     await this.sessions.updateMany({ userId: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
     await this.accountAccess.invalidate(principal.tenantId, id, '');
-    await this.audit.record(principal.id, 'user.suspend', 'User', id);
+    await this.audit.record(principal.id, 'user.suspend', 'User', id, {
+      affectedUserId: id, before, after: { roleId: user.roleId.toString(), status: user.status }
+    });
     return { ok: true };
   }
 
@@ -128,10 +119,13 @@ export class UsersService {
     const user = await this.users.findOne({ $and: [{ _id: id }, accessibleBy(principal.ability, 'delete').ofType('User')] });
     if (!user) throw new NotFoundException();
     await this.assertNotLastOwner(user);
+    const before = { name: user.name, roleId: user.roleId.toString(), status: user.status };
     await this.sessions.updateMany({ userId: user._id }, { $set: { revokedAt: new Date() } });
     await this.users.deleteOne({ _id: user._id });
     await this.accountAccess.invalidate(principal.tenantId, id, '');
-    await this.audit.record(principal.id, 'user.delete', 'User', id);
+    await this.audit.record(principal.id, 'user.delete', 'User', id, {
+      affectedUserId: id, before, after: null
+    });
     return { ok: true };
   }
 }

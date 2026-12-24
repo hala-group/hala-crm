@@ -24,6 +24,7 @@ describe('Phase 4 outbound authorization and API', () => {
   let viewerToken: string;
   let accountId: string;
   let conversationId: string;
+  let contactId: string;
   let tenantId: string;
   let messages: Model<MessageRecord>;
   const queue = { send: vi.fn(async () => true) };
@@ -32,6 +33,7 @@ describe('Phase 4 outbound authorization and API', () => {
   beforeAll(async () => {
     mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 120_000 } });
     process.env.MONGO_URI = mongo.getUri();
+    process.env.FEATURE_FLAGS_JSON = JSON.stringify({ 'calls-manual-attribution': { enabled: true }, 'follow-ups': { enabled: true } });
     process.env.JWT_ACCESS_SECRET = 'phase4-test-access-secret-that-is-long-enough';
     process.env.JWT_REFRESH_SECRET = 'phase4-test-refresh-secret-that-is-long-enough';
     const { AppModule } = await import('../src/app.module.js');
@@ -70,8 +72,39 @@ describe('Phase 4 outbound authorization and API', () => {
       accountId: new Types.ObjectId(accountId), contactId: contact._id, status: 'open', lastMessageAt: new Date(),
       lastMessagePreview: '', lastMessageType: 'text', lastMessageDirection: 'in', unreadCount: 0 }));
     conversationId = conversation._id.toString();
+    contactId = contact._id.toString();
   }, 180_000);
   afterAll(async () => { await app?.close(); await mongo?.stop(); });
+
+  it('prevents duplicate call claims and self-approval', async () => {
+    const calls = app.get<Model<unknown>>(getModelToken('Call')).collection;
+    const endedAt = new Date();
+    const { insertedId } = await calls.insertOne({ tenantId: new Types.ObjectId(tenantId),
+      accountId: new Types.ObjectId(accountId), contactId: new Types.ObjectId(contactId), waCallId: crypto.randomUUID(),
+      direction: 'in', isVideo: false, status: 'ended', startedAt: new Date(endedAt.getTime() - 60000), endedAt });
+    const api = request(app.getHttpServer());
+    const url = `/api/v1/calls/${insertedId.toString()}/handling-attributions`;
+    await api.post(url).set(auth(viewerToken)).expect(403);
+    const claim = await api.post(url).set(auth(ownerToken)).expect(201);
+    expect(claim.body).toMatchObject({ reviewStatus: 'pending' });
+    await api.post(url).set(auth(ownerToken)).expect(409);
+    await api.patch(url + '/' + (claim.body as { claimId: string }).claimId).set(auth(ownerToken))
+      .send({ status: 'approved' }).expect(403);
+  });
+
+  it('allows an owner to create, update and close a follow-up and rejects an unauthorized viewer', async () => {
+    const api = request(app.getHttpServer());
+    const url = '/api/v1/follow-ups';
+    const input = { accountId, contactId, dueAt: new Date(Date.now() + 86400000).toISOString(), note: 'Check order' };
+    await api.post(url).set(auth(viewerToken)).send(input).expect(403);
+    const created = await api.post(url).set(auth(ownerToken)).send(input).expect(201);
+    const item = url + '/' + (created.body as { _id: string })._id;
+    await api.patch(item).set(auth(viewerToken)).send({ note: 'Denied' }).expect(403);
+    expect((await api.patch(item).set(auth(ownerToken)).send({ note: 'Call again' }).expect(200)).body)
+      .toMatchObject({ status: 'open', note: 'Call again' });
+    expect((await api.post(item + '/close').set(auth(ownerToken)).send({ outcome: 'contacted' }).expect(201)).body)
+      .toMatchObject({ status: 'completed', outcome: 'contacted' });
+  });
 
   it('blocks view-only send and cloud-only type, and deduplicates a text send', async () => {
     const body = { type: 'text', accountId, conversationId, clientMessageId: crypto.randomUUID(), text: 'Hello' };
@@ -91,6 +124,8 @@ describe('Phase 4 outbound authorization and API', () => {
     expect(sent?.pollVote).toBeUndefined();
     const second = await request(app.getHttpServer()).post('/api/v1/messages').set(auth(ownerToken)).send(body);
     expect(second.status).toBe(201);
+    await request(app.getHttpServer()).post('/api/v1/messages').set(auth(ownerToken))
+      .send({ ...body, conversationId: new Types.ObjectId().toString() }).expect(409);
     expect((second.body as { _id: string })._id).toBe((first.body as { _id: string })._id);
     expect(queue.send).toHaveBeenCalledTimes(1);
     const visible = await request(app.getHttpServer()).get(`/api/v1/conversations/${conversationId}/messages`).set(auth(ownerToken));

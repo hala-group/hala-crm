@@ -23,7 +23,21 @@ const accountActions: Partial<Record<Permission, [string, string, AccountLevel]>
   'messages:send_media': ['send_media', 'Message', 'reply'],
   'messages:edit': ['edit', 'Message', 'reply'],
   'messages:delete': ['delete', 'Message', 'reply'],
-  'calls:read': ['read', 'Call', 'view']
+  'calls:read': ['read', 'Call', 'view'],
+  'calls:claim': ['claim', 'Call', 'view'],
+  'calls:review': ['review', 'Call', 'view'],
+  'followups:read': ['read', 'FollowUp', 'view'],
+  'followups:read_all': ['read_all', 'FollowUp', 'view'],
+  'followups:manage': ['update', 'FollowUp', 'reply'],
+  'followups:manage_all': ['manage_all', 'FollowUp', 'reply'],
+  'followups:assign': ['assign', 'FollowUp', 'reply'],
+  'companies:read': ['read', 'Company', 'view'],
+  'companies:read_all': ['read_all', 'Company', 'view'],
+  'companies:import': ['import', 'Company', 'view'],
+  'companies:assign': ['assign', 'Company', 'view'],
+  'companies:update': ['update', 'Company', 'view'],
+  'reports:read': ['read', 'Report', 'view'],
+  'reports:export': ['export', 'Report', 'view']
 };
 export const isAccountPermission = (permission: Permission): boolean => Boolean(accountActions[permission]);
 
@@ -32,9 +46,13 @@ const tenantActions: Partial<Record<Permission, [string, string]>> = {
   'users:update': ['update', 'User'], 'users:delete': ['delete', 'User'],
   'roles:read': ['read', 'Role'], 'roles:manage': ['manage', 'Role'],
   'accounts:create': ['create', 'WhatsAppAccount'],
+  'contacts:assign_owner': ['assign_owner', 'Contact'],
+  'emails:read': ['read', 'EmailMessage'], 'emails:send': ['send', 'EmailMessage'],
+  'emails:manage': ['manage', 'EmailMailbox'], 'emails:review': ['review', 'EmailMessage'],
   'contacts:read': ['read', 'Contact'], 'contacts:update': ['update', 'Contact'],
   'contacts:delete': ['delete', 'Contact'], 'contacts:export': ['export', 'Contact'],
-  'audit:read': ['read', 'AuditLog'], 'settings:manage': ['manage', 'Tenant']
+  'audit:read': ['read', 'AuditLog'], 'settings:manage': ['manage', 'Tenant'],
+  'reports:manage_settings': ['manage_settings', 'ReportSettings']
 };
 
 export const policyFor = (permission: Permission): readonly [string, string] | undefined =>
@@ -60,12 +78,35 @@ export function defineAbilityFor(
     if (!allAccounts && accountIds.length === 0) continue;
     const conditions: Record<string, unknown> = { tenantId: user.tenantId };
     if (!allAccounts) conditions[resource === 'WhatsAppAccount' ? '_id' : 'accountId'] = { $in: accountIds };
+    if (permission === 'companies:read') conditions.ownerUserId = { $in: [user.id] };
+    if (permission === 'followups:read' || permission === 'followups:manage') {
+      conditions['ownerUserId'] = { $in: [user.id] };
+    }
     if (permission === 'conversations:read') {
       conditions.assignedUserId = { $in: [user.id, null] };
     }
     rules.push({ action, subject: resource, conditions });
+    if (permission === 'reports:read') {
+      rules.push({ action: 'read', subject: 'ReportUser', conditions: { tenantId: user.tenantId } });
+      const reportAccountConditions: Record<string, unknown> = { tenantId: user.tenantId };
+      if (!allAccounts) reportAccountConditions._id = { $in: accountIds };
+      rules.push({ action: 'read', subject: 'ReportAccount', conditions: reportAccountConditions });
+    }
+    if (resource === 'Company') rules.push({ action, subject: 'CompanyImportBatch', conditions: { ...conditions } });
     if (permission === 'conversations:read_all') {
       rules.push({ action: 'read', subject: resource, conditions: { ...conditions } });
+    }
+    if (permission === 'followups:read_all') {
+      rules.push({ action: 'read', subject: resource, conditions: { ...conditions } });
+    }
+    if (permission === 'companies:read_all') {
+      rules.push({ action: 'read', subject: resource, conditions: { ...conditions } });
+      rules.push({ action: 'read', subject: 'CompanyImportBatch', conditions: { ...conditions } });
+    }
+    if (permission === 'followups:manage' || permission === 'followups:manage_all') {
+      rules.push({ action: 'create', subject: resource, conditions: { ...conditions } });
+      if (permission === 'followups:manage_all') rules.push({ action: 'update', subject: resource, conditions: { ...conditions } });
+      rules.push({ action: 'close', subject: resource, conditions: { ...conditions } });
     }
     if (permission === 'conversations:read' || permission === 'conversations:read_all') {
       const mediaConditions: Record<string, unknown> = { tenantId: user.tenantId };

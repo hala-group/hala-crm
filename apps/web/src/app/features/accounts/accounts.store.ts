@@ -29,6 +29,10 @@ export const AccountsStore = signalStore(
       await firstValueFrom(http.patch(`/api/v1/whatsapp/accounts/${id}`, input));
       patchState(store, { accounts: await firstValueFrom(http.get<AccountView[]>('/api/v1/whatsapp/accounts')) });
     },
+    async setDisabled(id: string, disabled: boolean): Promise<void> {
+      const account = await firstValueFrom(http.post<AccountView>(`/api/v1/whatsapp/accounts/${id}/${disabled ? 'disable' : 'enable'}`, {}));
+      patchState(store, { accounts: store.accounts().map(current => current._id === id ? account : current) });
+    },
     async operation(id: string, kind: 'connect' | 'disconnect' | 'logout'): Promise<void> {
       const account = await firstValueFrom(http.post<AccountView>(`/api/v1/whatsapp/accounts/${id}/${kind}`, {}));
       patchState(store, { accounts: store.accounts().map(current => current._id === id ? account : current) });

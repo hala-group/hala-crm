@@ -275,6 +275,9 @@ export class InboundProcessor {
           status: data.direction === 'out' ? 'sent' : 'delivered' } });
     }
     if (insert.upsertedCount) {
+      if (data.direction === 'in') await contacts.updateOne({ _id: contact._id, tenantId }, {
+        $max: { lastInteractionAt: data.timestamp }
+      });
       await conversations.updateOne(conversationFilter, {
         ...(visibleMessage && data.direction === 'in' && !data.history ? { $inc: { unreadCount: 1 } } : {}),
         $set: { updatedAt: now, ...(visibleMessage && data.direction === 'in' && !data.history ? { status: 'open' } : {}) }
@@ -285,6 +288,7 @@ export class InboundProcessor {
         lastMessageStatus: data.direction === 'out' ? 'sent' : undefined
       } });
       const latest = await conversations.findOne(conversationFilter);
+      const latestContact = await contacts.findOne({ _id: contact._id, tenantId }, { projection: { lastInteractionAt: 1 } });
       const assignedUserId = latest?.['assignedUserId']?.toString() ?? null;
       if (visibleMessage) await this.deps.publish({ type: data.history ? 'message.updated' : 'message.created',
         tenantId: data.tenantId, accountId: data.accountId,
@@ -305,6 +309,7 @@ export class InboundProcessor {
           contactWaId: data.waId, status: latest?.['status'] ?? 'open', assignedUserId,
           tags: contact['tags'] ?? [],
           lastMessageAt: latest?.['lastMessageAt']?.toISOString() ?? data.timestamp.toISOString(),
+          lastInteractionAt: latestContact?.['lastInteractionAt']?.toISOString(),
           lastMessagePreview: latest?.['lastMessagePreview'] ?? preview, lastMessageType: latest?.['lastMessageType'] ?? data.type,
           lastMessageDirection: latest?.['lastMessageDirection'] ?? data.direction,
           lastMessageStatus: latest?.['lastMessageStatus'] ?? (latest?.['lastMessageDirection'] === 'out' ? 'sent' : undefined),

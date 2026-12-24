@@ -1,4 +1,4 @@
-import { type AccountMembership, type Permission } from '@hala/shared';
+import { type AccountMembership, type FeatureKey, type Permission } from '@hala/shared';
 
 export interface Me {
   id: string;
@@ -8,6 +8,7 @@ export interface Me {
   status: 'active';
   role: { id: string; name: string; key?: string; permissions: Permission[] };
   accountMemberships: AccountMembership[];
+  features?: FeatureKey[];
   preferences?: { locale: string; theme: string };
 }
 

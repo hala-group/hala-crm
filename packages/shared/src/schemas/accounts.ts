@@ -48,6 +48,7 @@ export interface AccountView {
   provider: 'baileys' | 'cloud_api';
   status: z.infer<typeof accountStatusSchema>;
   desiredState: 'connected' | 'disconnected';
+  isDisabled: boolean;
   assignedWorkerId?: string;
   lastError?: string;
   cleanup?: AccountCleanupView;

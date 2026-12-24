@@ -18,6 +18,8 @@ import { OutboundProcessor } from '../outbound/outbound.processor.js';
 import { LeaseService, RedisLeaseBackend } from './lease.service.js';
 import { MongoSessionRepository } from './mongo-session.repository.js';
 import { SessionManager } from './session.manager.js';
+import { FollowUpReminderProcessor } from '../follow-ups/follow-up-reminder.processor.js';
+import { EmailSyncProcessor } from '../email/email-sync.processor.js';
 
 @Injectable()
 export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
@@ -35,6 +37,8 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
   private callWorker?: Worker<ProviderCallEvent>;
   private manager?: SessionManager;
   private timer?: NodeJS.Timeout;
+  private followUpTimer?: NodeJS.Timeout;
+  private emailTimer?: NodeJS.Timeout;
   constructor(@Optional() @Inject(TracerService) private readonly tracer?: TracerService) {}
 
   async onModuleInit(): Promise<void> {
@@ -47,6 +51,19 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     await mongo.collection('whatsapp_accounts').createIndex({ 'providerConfig.phoneNumberId': 1 }, { unique: true,
       partialFilterExpression: { provider: 'cloud_api', 'providerConfig.phoneNumberId': { $type: 'string' } } });
     await mongo.collection('calls').createIndex({ tenantId: 1, accountId: 1, waCallId: 1 }, { unique: true });
+    await mongo.collection('follow_ups').createIndex({ status: 1, dueAt: 1, ownerUserId: 1, 'reminderNotification.dueAt': 1 });
+    await mongo.collection('follow_up_daily_summaries').createIndex({ tenantId: 1, ownerUserId: 1, localDate: 1 }, { unique: true });
+    await mongo.collection('email_mailboxes').createIndex({ tenantId: 1 }, { unique: true });
+    await mongo.collection('email_messages').createIndex({ tenantId: 1, mailboxId: 1, uidValidity: 1, uid: 1 }, { unique: true,
+      partialFilterExpression: { uid: { $type: 'number' } } });
+    await mongo.collection('email_messages').createIndex({ tenantId: 1, mailboxId: 1, sourceHash: 1 }, { unique: true,
+      partialFilterExpression: { sourceHash: { $type: 'string' } } });
+    await mongo.collection('email_messages').createIndex({ tenantId: 1, clientMessageId: 1 }, { unique: true,
+      partialFilterExpression: { clientMessageId: { $type: 'string' } } });
+    await mongo.collection('email_messages').createIndex({ tenantId: 1, mailboxId: 1, direction: 1, status: 1, createdAt: 1 });
+    await mongo.collection('email_messages').createIndex({ tenantId: 1, contactId: 1, timestamp: -1 });
+    await mongo.collection('email_messages').createIndex({ tenantId: 1, matchStatus: 1, timestamp: -1 });
+    await mongo.collection('contacts').createIndex({ tenantId: 1, emails: 1 });
     await mongo.collection('wa_raw_messages').createIndex({ accountId: 1, id: 1 }, { unique: true });
     await mongo.collection('wa_raw_messages').createIndex({ createdAt: 1 }, { expireAfterSeconds: 14 * 86400 });
     const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
@@ -58,6 +75,7 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     const provider = new BaileysProvider(new EncryptedAuthStateStore(mongo, leases, encryptionKey), mongo, this.shutdown.signal);
     const cloud = new CloudApiProvider(mongo, encryptionKey, env.CLOUD_GRAPH_VERSION ?? '');
     const storage = createStorageRegistry();
+    const emailSync = new EmailSyncProcessor(mongo, storage, workerId, env.FEATURE_FLAGS_JSON, encryptionKey);
     const historyMediaQueue = new Queue<NormalizedInboundMessage>('wa-history-media', { connection: redis });
     this.historyMediaQueue = historyMediaQueue;
     const processor = new InboundProcessor({ connection: mongo, storage, storageDriver: storage.defaultDriver,
@@ -155,6 +173,17 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     });
     await new Promise(resolve => setTimeout(resolve, Math.random() * 1500));
     await this.manager.tick();
+    const followUpReminders = new FollowUpReminderProcessor(mongo, async event => {
+      await redis.publish('hala.events', JSON.stringify({ event }));
+    }, env.FEATURE_FLAGS_JSON);
+    void followUpReminders.poll().catch(error => this.logger.error('Follow-up reminder scan failed', error instanceof Error ? error.stack : error));
+    this.followUpTimer = setInterval(() => {
+      void followUpReminders.poll().catch(error => this.logger.error('Follow-up reminder scan failed', error instanceof Error ? error.stack : error));
+    }, 60_000);
+    void emailSync.poll().catch(() => this.tracer?.counter('hala_email_sync_errors')?.increment());
+    this.emailTimer = setInterval(() => {
+      void emailSync.poll().catch(() => this.tracer?.counter('hala_email_sync_errors')?.increment());
+    }, env.EMAIL_SYNC_INTERVAL_SECONDS * 1000);
     this.timer = setInterval(() => { void this.manager?.tick().then(() => {
       this.tracer?.gauge('hala_active_sessions', { kind: 'additive' })?.setValue(this.manager?.size ?? 0);
       this.tracer?.gauge('hala_average_connection_age_ms', { kind: 'ratio' })?.setValue(this.manager?.averageConnectionAgeMs ?? 0);
@@ -164,6 +193,8 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    if (this.followUpTimer) clearInterval(this.followUpTimer);
+    if (this.emailTimer) clearInterval(this.emailTimer);
     this.shutdown.abort();
     await this.commandWorker?.close();
     await this.avatarWorker?.close();

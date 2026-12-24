@@ -277,7 +277,6 @@ export class ComposerComponent {
   private recorder: MediaRecorder | null = null;
   private microphone: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
   private animFrameId?: number;
   private recordingTimer?: ReturnType<typeof setInterval>;
   private discardRecording = false;
@@ -479,7 +478,6 @@ export class ComposerComponent {
     if (this.audioCtx) {
       void this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
-      this.analyser = null;
     }
     if (this.microphone) {
       this.microphone.getTracks().forEach(track => track.stop());
@@ -498,7 +496,6 @@ export class ComposerComponent {
         analyser.smoothingTimeConstant = 0.65;
         source.connect(analyser);
         this.audioCtx = audioCtx;
-        this.analyser = analyser;
 
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
         const updateWave = () => {

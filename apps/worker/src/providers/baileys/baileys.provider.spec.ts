@@ -11,6 +11,7 @@ import { BaileysProvider } from './baileys.provider.js';
 vi.mock('@whiskeysockets/baileys', async importOriginal => ({
   ...await importOriginal<typeof import('@whiskeysockets/baileys')>(),
   default: vi.fn(),
+  fetchLatestWaWebVersion: vi.fn().mockResolvedValue({ version: [2, 3000, 1059582802], isLatest: true }),
   downloadContentFromMessage: vi.fn()
 }));
 
@@ -156,6 +157,55 @@ it('replays recently accepted history notifications one batch at a time', async 
   }
 });
 
+describe('BaileysProvider recipient lookup', () => {
+  const account = { id: new Types.ObjectId().toString(), tenantId: new Types.ObjectId().toString() };
+  const request: ProviderSendRequest = { jid: '201234567890@s.whatsapp.net', input: {
+    type: 'text', text: 'Hello', accountId: account.id, to: '+201234567890', clientMessageId: crypto.randomUUID()
+  } };
+
+  it('uses the address returned by WhatsApp before sending', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ key: { id: '3EB0TEST' } });
+    const onWhatsApp = vi.fn().mockResolvedValue([{ jid: '201234567891@s.whatsapp.net', exists: true }]);
+    const provider = new BaileysProvider({} as EncryptedAuthStateStore);
+    (provider as unknown as { sockets: Map<string, WASocket> }).sockets.set(account.id,
+      { sendMessage, onWhatsApp } as unknown as WASocket);
+    await expect(provider.send(account, request)).resolves.toBe('3EB0TEST');
+    expect(onWhatsApp).toHaveBeenCalledWith(request.jid);
+    expect(sendMessage).toHaveBeenCalledWith('201234567891@s.whatsapp.net', expect.any(Object), expect.any(Object));
+  });
+
+  it.each(['98765432101234', '98765432101234@lid', '98765432101234:2@lid'])(
+    'uses the WhatsApp LID and publishes its phone mapping for %s', async lid => {
+      const sendMessage = vi.fn().mockResolvedValue({ key: { id: '3EB0TEST' } });
+      const socket = { sendMessage, onWhatsApp: vi.fn().mockResolvedValue([
+        { jid: request.jid, exists: true, lid }
+      ]) } as unknown as WASocket;
+      const provider = new BaileysProvider({} as EncryptedAuthStateStore);
+      const publish = vi.fn().mockResolvedValue(undefined);
+      const internals = provider as unknown as {
+        sockets: Map<string, WASocket>; contactPublishers: WeakMap<WASocket, typeof publish>
+      };
+      internals.sockets.set(account.id, socket);
+      internals.contactPublishers.set(socket, publish);
+      await expect(provider.send(account, request)).resolves.toBe('3EB0TEST');
+      expect(publish).toHaveBeenCalledWith({ id: '98765432101234@lid', lid: '98765432101234@lid', jid: request.jid });
+      expect(sendMessage).toHaveBeenCalledWith('98765432101234@lid', expect.any(Object), expect.any(Object));
+      expect(publish.mock.invocationCallOrder[0]).toBeLessThan(sendMessage.mock.invocationCallOrder[0]!);
+    });
+
+  it.each([
+    [[], 'RECIPIENT_NOT_REGISTERED'],
+    [undefined, 'RECIPIENT_LOOKUP_FAILED']
+  ])('does not send when the recipient lookup cannot confirm registration', async (result, reason) => {
+    const sendMessage = vi.fn();
+    const provider = new BaileysProvider({} as EncryptedAuthStateStore);
+    (provider as unknown as { sockets: Map<string, WASocket> }).sockets.set(account.id,
+      { sendMessage, onWhatsApp: vi.fn().mockResolvedValue(result) } as unknown as WASocket);
+    await expect(provider.send(account, request)).rejects.toThrow(reason);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('BaileysProvider voice messages', () => {
   it('sends voice media as an Ogg/Opus push-to-talk message', async () => {
     const accountId = new Types.ObjectId().toString();
@@ -164,7 +214,8 @@ describe('BaileysProvider voice messages', () => {
       clientMessageId: crypto.randomUUID(), mediaId: new Types.ObjectId().toString() };
     const sendMessage = vi.fn(async (..._args: unknown[]) => ({ key: { id: 'wa-voice-id' } }));
     const provider = new BaileysProvider({} as EncryptedAuthStateStore);
-    const socket = { sendMessage: sendMessage as unknown as WASocket['sendMessage'] } as unknown as WASocket;
+    const socket = { sendMessage: sendMessage as unknown as WASocket['sendMessage'],
+      onWhatsApp: vi.fn().mockResolvedValue([{ jid: '201234567890@s.whatsapp.net', exists: true }]) } as unknown as WASocket;
     (provider as unknown as { sockets: Map<string, WASocket> }).sockets.set(accountId, socket);
     const request: ProviderSendRequest = { jid: '201234567890@s.whatsapp.net', input, messageId: 'local-voice-id',
       media: Buffer.from('OggS'), mimeType: 'audio/ogg' };
@@ -185,7 +236,8 @@ describe('BaileysProvider voice messages', () => {
     const fakeMessage = { audioMessage: { url: 'https://wa.media/audio', mimetype: 'audio/ogg; codecs=opus', ptt: true } };
     const sendMessage = vi.fn(async () => ({ key: { id: '3EB0VOICE1234' }, message: fakeMessage }));
     const provider = new BaileysProvider({} as EncryptedAuthStateStore);
-    const socket = { sendMessage: sendMessage as unknown as WASocket['sendMessage'] } as unknown as WASocket;
+    const socket = { sendMessage: sendMessage as unknown as WASocket['sendMessage'],
+      onWhatsApp: vi.fn().mockResolvedValue([{ jid: '201234567890@s.whatsapp.net', exists: true }]) } as unknown as WASocket;
     (provider as unknown as { sockets: Map<string, WASocket> }).sockets.set(accountId, socket);
 
     const request: ProviderSendRequest = { jid: '201234567890@s.whatsapp.net', input, messageId: '3EB0VOICE1234',

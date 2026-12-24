@@ -240,13 +240,16 @@ const PRESET_COLORS = [
                   </span>
                   <span>{{ account.provider === 'cloud_api' ? 'Cloud API' : 'واتساب ويب (Baileys)' }}</span>
                 </div>
+                @if (account.isDisabled) {
+                  <span class="disabled-account-badge">موقوف إداريًا · السجل محفوظ</span>
+                }
               </div>
 
               <!-- Status Badge -->
               <div class="status-badge-wrap">
-                <span class="status-badge" [class]="'status-' + account.status">
+                <span class="status-badge" [class]="'status-' + (account.isDisabled ? 'disabled' : account.status)">
                   <span class="status-dot"></span>
-                  <span>{{ formatStatus(account.status) }}</span>
+                  <span>{{ account.isDisabled ? 'موقوف إداريًا' : formatStatus(account.status) }}</span>
                 </span>
               </div>
             </div>
@@ -285,8 +288,10 @@ const PRESET_COLORS = [
             <!-- Card Actions Bar -->
             <div class="account-card-actions">
               <!-- Primary Action Based on Status -->
-              @if (account.status === 'connected') {
-                @if (account.provider === 'baileys') {
+              @if (account.isDisabled) {
+                <div class="disabled-account-state" role="status">الرقم موقوف. أعد تفعيله قبل الاتصال أو إرسال الرسائل.</div>
+              } @else if (account.status === 'connected') {
+                @if (account.provider === 'baileys' && permissions.can('accounts:connect', account._id)) {
                   <button
                     type="button"
                     class="btn-action-primary"
@@ -303,11 +308,10 @@ const PRESET_COLORS = [
                     <span>{{ syncingId() === account._id ? 'جارٍ المزامنة…' : 'مزامنة الرسائل' }}</span>
                   </button>
                 }
-              } @else {
+              } @else if (permissions.can('accounts:connect', account._id)) {
                 <button
                   type="button"
                   class="btn-action-primary btn-action-qr"
-                  *halaHasPermission="'accounts:connect'"
                   [disabled]="connectingId() === account._id || !!account.cleanup"
                   (click)="handleQrConnect(account._id)"
                   title="مسح رمز الاستجابة السريعة QR للربط"
@@ -365,7 +369,17 @@ const PRESET_COLORS = [
                 <!-- Dropdown Menu -->
                 @if (activeMenuId() === account._id) {
                   <div class="dropdown-menu" (click)="$event.stopPropagation()">
-                    @if (permissions.can('accounts:connect', account._id)) {
+                    @if (permissions.can('accounts:update', account._id)) {
+                      <button type="button" class="menu-item" (click)="rename(account); closeMenu()">
+                        <span>تعديل اسم الرقم</span>
+                      </button>
+                      <button type="button" class="menu-item" (click)="setDisabled(account, !account.isDisabled); closeMenu()">
+                        <span>{{ account.isDisabled ? 'إعادة تفعيل الرقم' : 'إيقاف الرقم مع حفظ السجل' }}</span>
+                      </button>
+                      <div class="menu-divider"></div>
+                    }
+
+                    @if (!account.isDisabled && permissions.can('accounts:connect', account._id)) {
                       <button
                         type="button"
                         class="menu-item"
@@ -388,7 +402,7 @@ const PRESET_COLORS = [
                         <span>تسجيل خروج واتساب</span>
                       </button>
                     }
-                      @if (account.provider === 'baileys' && permissions.can('accounts:update', account._id)) {
+                      @if (!account.isDisabled && account.provider === 'baileys' && permissions.can('accounts:update', account._id)) {
                         <button
                           type="button"
                           class="menu-item"
@@ -515,9 +529,13 @@ const PRESET_COLORS = [
                     </div>
 
                     <div class="member-actions">
-                      <span class="level-badge" [class]="'level-' + member.level">
-                        {{ formatLevel(member.level) }}
-                      </span>
+                      <select class="member-level-select"
+                        [attr.aria-label]="'مستوى وصول ' + getUserName(member.userId)"
+                        (change)="updateMemberLevel(selectedId, member.userId, $event)">
+                        <option value="view" [selected]="member.level === 'view'">عرض فقط</option>
+                        <option value="reply" [selected]="member.level === 'reply'">رد ومراسلة</option>
+                        <option value="manage" [selected]="member.level === 'manage'">إدارة كاملة</option>
+                      </select>
                       <button
                         type="button"
                         class="btn-revoke-member"
@@ -1056,6 +1074,8 @@ const PRESET_COLORS = [
       color: #0369a1;
       background: #f0f9ff;
     }
+    .disabled-account-badge { display: inline-flex; margin-block-start: .45rem; padding: .25rem .55rem; border-radius: 999px; background: #fef3c7; color: #7c4a03; font-size: .75rem; font-weight: 700; }
+    .disabled-account-state { flex: 1 1 100%; padding: .65rem .8rem; border: 1px solid #f0d795; border-radius: .6rem; background: #fff9e8; color: #684f13; line-height: 1.5; }
     .provider-icon svg { width: 0.85rem; height: 0.85rem; }
 
     /* Status Badges */
@@ -1106,6 +1126,12 @@ const PRESET_COLORS = [
       border: 1px solid #e2e8f0;
     }
     .status-disconnected .status-dot { background: #94a3b8; }
+    .status-disabled {
+      background: #fef3c7;
+      color: #7c4a03;
+      border: 1px solid #f5d98d;
+    }
+    .status-disabled .status-dot { background: #d97706; }
     .status-logged_out, .status-error {
       background: #fef2f2;
       color: #dc2626;
@@ -1272,7 +1298,7 @@ const PRESET_COLORS = [
     .dropdown-menu {
       position: absolute;
       bottom: calc(100% + 0.5rem);
-      left: 0;
+      inset-inline-start: 0;
       z-index: 50;
       width: 14rem;
       background: #ffffff;
@@ -1547,6 +1573,7 @@ const PRESET_COLORS = [
     .level-view { background: #f1f5f9; color: #475569; }
     .level-reply { background: #dcfce7; color: #15803d; }
     .level-manage { background: #fef3c7; color: #b45309; }
+    .member-level-select { max-width: 9rem; min-height: 2rem; padding: .25rem .4rem; border: 1px solid #c8d9cf; border-radius: .45rem; background: #fff; color: #334155; font-size: .75rem; }
     .btn-revoke-member {
       padding: 0.3rem 0.65rem;
       border: 1px solid #fecaca;
@@ -1706,7 +1733,9 @@ export class AccountsComponent implements OnInit {
 
   ngOnInit(): void {
     void this.accounts.load().catch(() => this.error.set('تعذر تحميل الأرقام.'));
-    void this.usersStore.load().catch(() => {});
+    if (this.permissions.can('users:read') && this.permissions.can('accounts:members')) {
+      void this.usersStore.load().catch(() => this.error.set('تعذر تحميل قائمة المستخدمين.'));
+    }
     const timer = setInterval(() => { void this.pollCleanup(); }, 3000);
     this.destroyRef.onDestroy(() => clearInterval(timer));
   }
@@ -1901,6 +1930,34 @@ export class AccountsComponent implements OnInit {
     }
   }
 
+  async rename(account: AccountView): Promise<void> {
+    const label = window.prompt('اسم الرقم الجديد', account.label);
+    if (label === null || !label.trim() || label.trim() === account.label) return;
+    try {
+      await this.accounts.update(account._id, { label: label.trim() });
+      this.error.set('');
+      this.notice.set('تم تحديث اسم الرقم وتسجيل التغيير في سجل التدقيق.');
+    } catch {
+      this.error.set('تعذر تحديث اسم الرقم.');
+    }
+  }
+
+  async setDisabled(account: AccountView, disabled: boolean): Promise<void> {
+    const prompt = disabled
+      ? `سيتم فصل الرقم «${account.label}» مع الاحتفاظ بالمحادثات والرسائل. هل تريد المتابعة؟`
+      : `سيُعاد تفعيل «${account.label}» دون اتصال تلقائي. هل تريد المتابعة؟`;
+    if (!window.confirm(prompt)) return;
+    try {
+      await this.accounts.setDisabled(account._id, disabled);
+      this.error.set('');
+      this.notice.set(disabled
+        ? 'تم إيقاف الرقم مع حفظ سجل المحادثات. لن يُعاد الاتصال تلقائيًا.'
+        : 'تم تفعيل الرقم. استخدم إجراء الاتصال لبدء جلسة واتساب.');
+    } catch {
+      this.error.set('تعذر تغيير حالة الرقم. حدّث الصفحة للتحقق من الحالة ثم حاول مجددًا.');
+    }
+  }
+
   async clearChats(account: AccountView): Promise<void> {
     if (!window.confirm(`سيتم حذف محادثات ورسائل الرقم «${account.label}» من Hala CRM، ثم تسجيل خروجه وطلب ربط جديد. هل تريد المتابعة؟`)) return;
     this.syncingId.set(account._id);
@@ -1930,6 +1987,19 @@ export class AccountsComponent implements OnInit {
       this.notice.set('تم تحديث صلاحية العضو بنجاح.');
     } catch {
       this.error.set('تعذر حفظ صلاحية العضو.');
+    }
+  }
+
+  async updateMemberLevel(id: string, userId: string, event: Event): Promise<void> {
+    const level = (event.target as HTMLSelectElement).value as AccountLevel;
+    if (!['view', 'reply', 'manage'].includes(level)) return;
+    try {
+      await this.accounts.setMember(id, userId, level);
+      this.error.set('');
+      this.notice.set(`تم تحديث مستوى وصول ${this.getUserName(userId)} وتسجيل التغيير في التدقيق.`);
+    } catch {
+      this.error.set('تعذر تحديث مستوى الوصول.');
+      await this.accounts.select(id).catch(() => {});
     }
   }
 

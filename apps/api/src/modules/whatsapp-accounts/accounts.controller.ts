@@ -42,6 +42,20 @@ export class AccountsController {
     return this.accounts.update(request.principal, params.id, body);
   }
 
+  @Post(':id/disable')
+  @CheckPolicy('accounts:update')
+  @ApiOperation({ summary: 'Disconnect a WhatsApp number while preserving its history' })
+  disable(@Req() request: AuthenticatedRequest, @Param({ schema: idParamsSchema }) params: { id: string }) {
+    return this.accounts.setDisabled(request.principal, params.id, true);
+  }
+
+  @Post(':id/enable')
+  @CheckPolicy('accounts:update')
+  @ApiOperation({ summary: 'Re-enable a WhatsApp number without reconnecting it automatically' })
+  enable(@Req() request: AuthenticatedRequest, @Param({ schema: idParamsSchema }) params: { id: string }) {
+    return this.accounts.setDisabled(request.principal, params.id, false);
+  }
+
   @Delete(':id')
   @HttpCode(202)
   @CheckPolicy('accounts:delete')

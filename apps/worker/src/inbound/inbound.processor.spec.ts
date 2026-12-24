@@ -144,7 +144,7 @@ describe('inbound persistence', () => {
 
   it('does not keep a previous account owner LID after a new identity connects', async () => {
     const db = connection.db!, relinkedId = new Types.ObjectId();
-    await db.collection('whatsapp_accounts').insertOne({ _id: relinkedId, tenantId,
+    await db.collection('whatsapp_accounts').insertOne({ _id: relinkedId, tenantId, desiredState: 'connected',
       ownJid: '201003333330@s.whatsapp.net', ownLid: '333333333330@lid' });
     const repository = new MongoSessionRepository(connection);
     await repository.update({ type: 'wa.connection', tenantId: tenantId.toString(), accountId: relinkedId.toString(),

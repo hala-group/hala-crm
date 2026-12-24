@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { assignConversationSchema, idParamsSchema, inboxListQuerySchema, messageListQuerySchema,
-  messageSearchQuerySchema, updateConversationTagsSchema, archiveConversationSchema } from '@hala/shared';
+  messageSearchQuerySchema, updateConversationTagsSchema, archiveConversationSchema, followUpOwnerSchema } from '@hala/shared';
 import { CheckPolicy } from '../../common/check-policy.decorator.js';
 import { type AuthenticatedRequest } from '../../common/auth.types.js';
 import { InboxService } from './inbox.service.js';
@@ -103,6 +103,14 @@ export class InboxController {
   updateTags(@Req() request: AuthenticatedRequest, @Param({ schema: idParamsSchema }) params: { id: string },
     @Body({ schema: updateConversationTagsSchema }) body: { tags: string[] }) {
     return this.inbox.updateTags(request.principal, params.id, body.tags);
+  }
+
+  @Patch('contacts/:id/owner')
+  @CheckPolicy('contacts:assign_owner')
+  @ApiOperation({ summary: 'Assign or clear the contact owner without changing WhatsApp number access' })
+  assignContactOwner(@Req() request: AuthenticatedRequest, @Param({ schema: idParamsSchema }) params: { id: string },
+    @Body({ schema: followUpOwnerSchema }) input: { accountId: string; ownerUserId: string | null }) {
+    return this.inbox.assignContactOwner(request.principal, params.id, input.accountId, input.ownerUserId);
   }
 
   @Post('conversations/:id/archive')

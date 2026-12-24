@@ -37,6 +37,15 @@ export class SessionManager {
   }
 
   private async emit(event: ProviderEvent): Promise<void> {
+    if (event.type === 'wa.connection' && event.status === 'connected') {
+      this.failures.delete(event.accountId);
+      this.retryAfter.delete(event.accountId);
+    }
+    if (event.type === 'wa.connection' && event.status === 'disconnected') {
+      const failures = (this.failures.get(event.accountId) ?? 0) + 1;
+      this.failures.set(event.accountId, failures);
+      this.retryAfter.set(event.accountId, Date.now() + Math.min(60_000, 1000 * 2 ** Math.min(failures, 6)) + Math.random() * 1000);
+    }
     if (event.type === 'wa.qr' || event.type === 'wa.connection') await this.repository.update(event, this.leases.workerId);
     await this.events.publish(event);
     if (event.type === 'wa.connection' && (event.status === 'disconnected' || event.status === 'logged_out' || event.status === 'error')) {
@@ -79,7 +88,6 @@ export class SessionManager {
           });
           this.running.set(account.id, { account, lease, session, provider, openedAt: Date.now(), deactivate: () => { accepting = false; } });
           if (terminalDuringOpen) await this.close(account.id, terminalDuringOpen === 'logged_out');
-          this.failures.delete(account.id);
         } catch {
           await this.leases.release(lease);
           const failures = (this.failures.get(account.id) ?? 0) + 1;

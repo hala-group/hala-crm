@@ -2,6 +2,19 @@ packages:
   - apps/*
   - packages/*
 blockExoticSubdeps: false
+overrides:
+  'glob@10.5.0': 14.0.6
+  'mongodb@7.5.0': 7.9.1
+  'css-what@8.0.0': 8.1.0
+  'semver@6.3.1': 6.3.2
+  '@grpc/grpc-js@1.9.16': 1.14.7
+  'follow-redirects@1.16.1': 1.16.3
+  'minimatch@10.2.6': 11.0.13
+  'cross-spawn@7.0.6': 7.1.2
+  'engine.io@6.6.11': 6.6.13
+  'ws@8.21.3': 8.23.2
+  'websocket-driver@0.8.0': 0.8.3
+  'semver@7.8.5': 7.8.6
 allowBuilds:
   '@parcel/watcher': true
   '@scarf/scarf': false
@@ -17,9 +30,9 @@ allowBuilds:
   ssh2: false
   '@firebase/util': true
 minimumReleaseAgeExclude:
-  - mongoose@9.11.4
+  - mongoose@9.11.4 || 9.13.6
   - mquery@6.0.1
-  - bullmq@6.4.1
+  - bullmq@6.4.1 || 6.7.1
   - '@nestjs/event-emitter@12.0.2'
   - '@nestjs/schedule@12.0.3'
   - '@playwright/test@1.65.0'
@@ -33,4 +46,4 @@ minimumReleaseAgeExclude:
   - '@nestjs/testing@12.4.0'
   - '@nestjs/mongoose@12.0.1'
   - '@nestjs/swagger@12.1.1'
-  - bullmq@6.7.1
+  - imapflow@2.15.0

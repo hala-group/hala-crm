@@ -63,3 +63,25 @@ describe('MessagesService markRead', () => {
       accountId: accountId.toString(), conversation: view });
   });
 });
+
+describe('MessagesService destination', () => {
+  const phoneJid = '249900000001@s.whatsapp.net';
+  const make = (contacts: { _id: Types.ObjectId; waId: string }[], usedBy: Types.ObjectId[]) => {
+    const conversations = { find: () => ({ select: () => ({ sort: () => ({ lean: async () => usedBy.map(contactId => ({ contactId })) }) }) }) };
+    const service = new MessagesService({} as Model<WhatsAppAccountRecord>,
+      { find: () => ({ limit: async () => contacts }) } as unknown as Model<ContactRecord>,
+      conversations as unknown as Model<ConversationRecord>, {} as Model<MessageRecord>, {} as Model<MediaRecord>,
+      {} as InboxService, {} as AccountCommandService, {} as AuditService, {} as RedisBusService);
+    return (service as unknown as { existingContact(a: string, w: string): Promise<{ waId: string } | null> })
+      .existingContact(new Types.ObjectId().toString(), phoneJid);
+  };
+  it('reuses the LID conversation of a phone instead of opening a second one', async () => {
+    const phone = { _id: new Types.ObjectId(), waId: phoneJid };
+    const lid = { _id: new Types.ObjectId(), waId: '38000000000001@lid' };
+    expect((await make([phone, lid], [phone._id, lid._id]))?.waId).toBe(lid.waId);
+    expect((await make([phone, lid], []))?.waId).toBe(lid.waId);
+    expect((await make([phone, lid], [phone._id]))?.waId).toBe(phone.waId);
+    expect((await make([lid], []))?.waId).toBe(lid.waId);
+    expect(await make([], [])).toBeNull();
+  });
+});

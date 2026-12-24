@@ -7,16 +7,19 @@ interface AccountDocument {
   tenantId: Types.ObjectId;
   provider: 'baileys' | 'cloud_api';
   desiredState: 'connected' | 'disconnected';
+  isDisabled?: boolean;
 }
 
 export class MongoSessionRepository implements SessionRepository {
   constructor(private readonly connection: Connection) {}
   private asAccount(record: AccountDocument): SessionAccount {
-    return { id: record._id.toString(), tenantId: record.tenantId.toString(), desiredState: record.desiredState, provider: record.provider };
+    return { id: record._id.toString(), tenantId: record.tenantId.toString(),
+      desiredState: record.isDisabled ? 'disconnected' : record.desiredState, provider: record.provider };
   }
   async desiredAccounts(): Promise<SessionAccount[]> {
     const records = await this.connection.collection<AccountDocument>('whatsapp_accounts')
-      .find({ desiredState: 'connected', provider: { $in: ['baileys', 'cloud_api'] } }).project<AccountDocument>({ _id: 1, tenantId: 1, desiredState: 1, provider: 1 }).toArray();
+      .find({ desiredState: 'connected', isDisabled: { $ne: true }, provider: { $in: ['baileys', 'cloud_api'] } })
+      .project<AccountDocument>({ _id: 1, tenantId: 1, desiredState: 1, provider: 1, isDisabled: 1 }).toArray();
     return records.map(record => this.asAccount(record));
   }
   async get(id: string): Promise<SessionAccount | null> {
@@ -41,7 +44,8 @@ export class MongoSessionRepository implements SessionRepository {
     if (event.phoneNumber?.endsWith('@s.whatsapp.net')) fields['phoneNumber'] = event.phoneNumber.split('@')[0]?.split(':')[0];
     else if (event.phoneNumber && /^\+?[\d\s()-]{6,25}$/.test(event.phoneNumber)) fields['phoneNumber'] = event.phoneNumber;
     const clearOldLid = event.status === 'connected' && Boolean(event.ownJid) && !event.ownLid;
-    await this.connection.collection('whatsapp_accounts').updateOne({ _id: accountId, tenantId }, {
+    const scope = { _id: accountId, tenantId, ...(event.status === 'connected' ? { desiredState: 'connected', isDisabled: { $ne: true } } : {}) };
+    await this.connection.collection('whatsapp_accounts').updateOne(scope, {
       $set: fields, ...(clearOldLid ? { $unset: { ownLid: '' } } : {})
     });
   }

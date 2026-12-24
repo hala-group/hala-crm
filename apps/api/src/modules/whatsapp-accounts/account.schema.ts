@@ -41,6 +41,7 @@ export const accountSchema = new Schema<WhatsAppAccountRecord>({
   provider: { type: String, enum: ['baileys', 'cloud_api'], default: 'baileys' },
   status: { type: String, enum: ['created', 'qr_pending', 'connecting', 'connected', 'disconnected', 'logged_out', 'error'], default: 'created' },
   desiredState: { type: String, enum: ['connected', 'disconnected'], default: 'disconnected' },
+  isDisabled: { type: Boolean, default: false },
   assignedWorkerId: String, leaseUpdatedAt: Date, lastConnectedAt: Date, lastError: String,
   cleanup: { type: new Schema({
     id: String, operation: { type: String, enum: ['delete', 'clear'] },

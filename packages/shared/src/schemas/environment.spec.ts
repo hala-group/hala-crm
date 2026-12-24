@@ -13,6 +13,16 @@ describe('environmentSchema', () => {
     expect(() => environmentSchema.parse({ API_PORT: '70000' })).toThrow();
   });
 
+  it('defaults all optional feature flags to an empty map', () => {
+    expect(environmentSchema.parse({ NODE_ENV: 'test' }).FEATURE_FLAGS_JSON).toEqual({});
+  });
+
+  it('parses feature flags from JSON and rejects malformed JSON', () => {
+    expect(environmentSchema.parse({ NODE_ENV: 'test', FEATURE_FLAGS_JSON: '{"follow-ups":{"enabled":true}}' })
+      .FEATURE_FLAGS_JSON['follow-ups'].enabled).toBe(true);
+    expect(() => environmentSchema.parse({ NODE_ENV: 'test', FEATURE_FLAGS_JSON: '{invalid' })).toThrow();
+  });
+
   it('defaults to Hostinger and requires its authenticated endpoint and key', () => {
     expect(() => environmentSchema.parse({})).toThrow();
     expect(environmentSchema.parse({ NODE_ENV: 'test' }).STORAGE_DRIVER).toBe('hostinger');

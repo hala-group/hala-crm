@@ -23,6 +23,10 @@ import { InboxModule } from './modules/inbox/inbox.module.js';
 import { CallsModule } from './modules/calls/calls.module.js';
 import { CloudWebhookModule } from './modules/cloud-webhook/cloud-webhook.module.js';
 import { MessagePushModule } from './modules/message-push/message-push.module.js';
+import { FollowUpsModule } from './modules/follow-ups/follow-ups.module.js';
+import { CompaniesModule } from './modules/companies/companies.module.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
+import { EmailsModule } from './modules/emails/emails.module.js';
 import { tenantContextMiddleware } from './common/tenant-context.js';
 
 @Module({
@@ -44,6 +48,10 @@ import { tenantContextMiddleware } from './common/tenant-context.js';
     CallsModule,
     CloudWebhookModule,
     MessagePushModule,
+    FollowUpsModule,
+    CompaniesModule,
+    ReportsModule,
+    EmailsModule,
     AuditModule,
     AuthModule,
     UsersModule,

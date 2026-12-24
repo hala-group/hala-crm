@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type ConversationView, type MessageView } from '@hala/shared';
 import { MessagesStore } from './messages.store';
 import { InboxStore } from './inbox.store';
+import { PermissionsStore } from '../../core/permissions.store';
 import { ComposerStore } from './composer.store';
 
 const conversation: ConversationView = { _id: 'c1', tenantId: 't1', accountId: 'a1', contactId: 'p1',
@@ -18,7 +19,7 @@ describe('ComposerStore', () => {
       post: vi.fn((_url: string, input: { clientMessageId: string }) => of({ _id: 'db-id',
         clientMessageId: input.clientMessageId, tenantId: 't1', accountId: 'a1', conversationId: 'c1', contactId: 'p1',
         waMessageId: 'wa', direction: 'out', type: 'text', text: 'Hello', status: 'pending', timestamp: new Date().toISOString() } as MessageView)) };
-    const injector = createEnvironmentInjector([InboxStore, MessagesStore, ComposerStore, { provide: HttpClient, useValue: http }], Injector.NULL);
+    const injector = createEnvironmentInjector([PermissionsStore, InboxStore, MessagesStore, ComposerStore, { provide: HttpClient, useValue: http }], Injector.NULL);
     const messages = injector.get(MessagesStore);
     const composer = injector.get(ComposerStore);
     await messages.select('c1');
@@ -37,7 +38,7 @@ describe('ComposerStore', () => {
         ...target, _id: 'reaction-id', clientMessageId: input.clientMessageId, type: 'reaction',
         direction: 'out', reaction: { targetWaMessageId: 'wa-target', emoji: '❤️' }
       } as MessageView)) };
-    const injector = createEnvironmentInjector([InboxStore, MessagesStore, ComposerStore, { provide: HttpClient, useValue: http }], Injector.NULL);
+    const injector = createEnvironmentInjector([PermissionsStore, InboxStore, MessagesStore, ComposerStore, { provide: HttpClient, useValue: http }], Injector.NULL);
     const messages = injector.get(MessagesStore);
     const composer = injector.get(ComposerStore);
     await messages.select('c1');

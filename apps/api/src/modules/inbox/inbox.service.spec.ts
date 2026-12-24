@@ -52,6 +52,20 @@ function createService(overrides: {
 }
 
 describe('inbox account existence', () => {
+  it('returns the recorded employee name and marks legacy outgoing messages unknown', async () => {
+    const service = createService({ media: { findOne: () => ({ lean: async () => null }) } });
+    const sentByUserId = new Types.ObjectId();
+    const base = { _id: new Types.ObjectId(), tenantId: new Types.ObjectId(), accountId: new Types.ObjectId(),
+      conversationId: new Types.ObjectId(), contactId: new Types.ObjectId(), waMessageId: 'wa-1', direction: 'out',
+      type: 'text', timestamp: new Date(), status: 'sent' };
+
+    const recorded = await service.messageView({ ...base, sentByUserId, sentByUserName: 'موظف الاختبار' } as never);
+    const legacy = await service.messageView(base as never);
+
+    expect(recorded).toMatchObject({ sentByUserId: sentByUserId.toString(), sentByUserName: 'موظف الاختبار' });
+    expect(legacy.sentByUserName).toBe('غير محدد');
+  });
+
   it('renders a legacy current-number name as a real sender name while identifying the account own LID', async () => {
     const user = principal();
     const accountId = new Types.ObjectId();

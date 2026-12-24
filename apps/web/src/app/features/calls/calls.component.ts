@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { CallHistoryStore } from '../inbox/call-history.store';
 import { AccountsStore } from '../accounts/accounts.store';
 import { type CallView } from '@hala/shared';
+import { PermissionsStore } from '../../core/permissions.store';
 
 type CallFilter = 'all' | 'missed' | 'in' | 'out' | 'video';
 
@@ -142,7 +143,7 @@ type CallFilter = 'all' | 'missed' | 'in' | 'out' | 'video';
               <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
             </svg>
             <div>
-              <strong>تعذر تحميل سجل المكالمات</strong>
+              <strong>تعذر إكمال العملية</strong>
               <p>{{ error }}</p>
             </div>
             <button type="button" class="btn-retry" (click)="refresh()">إعادة المحاولة</button>
@@ -260,6 +261,37 @@ type CallFilter = 'all' | 'missed' | 'in' | 'out' | 'video';
                     </svg>
                     <span>{{ formatCallTime(call.startedAt) }}</span>
                   </div>
+
+                  @if (call.manualAttributionEnabled && call.status === 'ended') {
+                    <section class="call-handling-panel" aria-label="إسناد المكالمة بالإقرار اليدوي">
+                      <p class="handling-disclaimer">إسناد يدوي بإقرار الموظف؛ واتساب لا يرسل هوية الموظف.</p>
+                      @if (latestAttribution(call); as attribution) {
+                        <p class="handling-claim">
+                          أفاد {{ attribution.handlerName }} بأنه أجرى المكالمة في {{ formatCallTime(attribution.claimedAt) }}.
+                        </p>
+                        <span class="handling-status" [class.pending]="attribution.reviewStatus === 'pending'">
+                          {{ attribution.reviewStatus === 'approved' ? 'اعتمدها المشرف' : attribution.reviewStatus === 'rejected' ? 'رفضها المشرف' : 'بانتظار مراجعة المشرف' }}
+                        </span>
+                        @if (attribution.reviewNote) {
+                          <p class="handling-note">ملاحظة المراجعة: {{ attribution.reviewNote }}</p>
+                        }
+                        @if (canReviewAttribution(call, attribution)) {
+                          <div class="handling-actions">
+                            <button type="button" (click)="reviewAttribution(call._id, attribution.claimId, 'approved')"
+                              [disabled]="callsStore.handlingBusyIds().includes(call._id)">اعتماد</button>
+                            <button type="button" class="reject" (click)="reviewAttribution(call._id, attribution.claimId, 'rejected')"
+                              [disabled]="callsStore.handlingBusyIds().includes(call._id)">رفض</button>
+                          </div>
+                        }
+                      }
+                      @if (canClaimAttribution(call)) {
+                        <button type="button" class="handling-claim-button" (click)="claimAttribution(call._id)"
+                          [disabled]="callsStore.handlingBusyIds().includes(call._id)">
+                          أسجل أنني أجريت هذه المكالمة
+                        </button>
+                      }
+                    </section>
+                  }
                 </div>
 
                 <!-- Card Footer: Quick Actions -->
@@ -425,6 +457,15 @@ type CallFilter = 'all' | 'missed' | 'in' | 'out' | 'video';
 
     .exact-time-row { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: #64748b; }
     .exact-time-row svg { width: 0.85rem; height: 0.85rem; color: #94a3b8; }
+    .call-handling-panel { display: grid; gap: 0.45rem; padding: 0.75rem; border: 1px solid #dbe7e4; border-radius: 0.75rem; background: #f8fbfa; color: #334155; font-size: 0.8rem; }
+    .call-handling-panel p { margin: 0; }
+    .handling-disclaimer { color: #64748b; }
+    .handling-status { width: fit-content; padding: 0.15rem 0.5rem; border-radius: 9999px; background: #e2e8f0; }
+    .handling-status.pending { background: #fef3c7; color: #92400e; }
+    .handling-actions { display: flex; gap: 0.5rem; }
+    .handling-actions button, .handling-claim-button { width: fit-content; padding: 0.4rem 0.7rem; border: 1px solid #008069; border-radius: 0.55rem; background: #fff; color: #006c59; font: inherit; font-weight: 700; cursor: pointer; }
+    .handling-actions .reject { border-color: #b91c1c; color: #b91c1c; }
+    .handling-actions button:disabled, .handling-claim-button:disabled { opacity: 0.55; cursor: wait; }
 
     /* Card Footer */
     .card-footer { display: flex; align-items: center; gap: 0.65rem; padding: 0.85rem 1.15rem; background: #ffffff; border-top: 1px solid #f1f5f9; }
@@ -541,6 +582,7 @@ type CallFilter = 'all' | 'missed' | 'in' | 'out' | 'video';
 export class CallsComponent {
   readonly callsStore = inject(CallHistoryStore);
   readonly accountsStore = inject(AccountsStore);
+  readonly permissions = inject(PermissionsStore);
 
   readonly searchQuery = signal<string>('');
   readonly selectedAccountId = signal<string>('');
@@ -666,6 +708,27 @@ export class CallsComponent {
       return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="17 6 7 16"/><polyline points="7 6 7 16 17 16"/></svg>`;
     }
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="7 18 17 8"/><polyline points="7 8 17 8 17 18"/></svg>`;
+  }
+
+  latestAttribution(call: CallView) {
+    return call.handlingAttributions?.at(-1);
+  }
+
+  canClaimAttribution(call: CallView): boolean {
+    const latest = this.latestAttribution(call);
+    return call.manualAttributionEnabled === true && call.status === 'ended' &&
+      (!latest || latest.reviewStatus === 'rejected') && this.permissions.can('calls:claim', call.accountId);
+  }
+
+  canReviewAttribution(call: CallView, claim: NonNullable<CallView['handlingAttributions']>[number]): boolean {
+    return call.manualAttributionEnabled === true && claim.reviewStatus === 'pending' &&
+      this.permissions.me()?.id !== claim.claimedByUserId && this.permissions.can('calls:review', call.accountId);
+  }
+
+  claimAttribution(callId: string): void { void this.callsStore.claimHandling(callId); }
+
+  reviewAttribution(callId: string, claimId: string, status: 'approved' | 'rejected'): void {
+    void this.callsStore.reviewHandling(callId, claimId, status);
   }
 
   getContactName(call: CallView): string {

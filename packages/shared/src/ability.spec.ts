@@ -5,6 +5,17 @@ import { SYSTEM_ROLES } from './permissions.js';
 describe('role and account ability intersection', () => {
   const user = { id: 'user-1', tenantId: 'tenant-1' };
 
+  it('keeps follow-up assignment independent from editing', () => {
+    const item = subject('FollowUp', { tenantId: user.tenantId, accountId: 'a', ownerUserId: user.id });
+    for (const permission of ['followups:manage', 'followups:manage_all'] as const) {
+      const ability = defineAbilityFor(user, { permissions: [permission] }, [{ accountId: 'a', level: 'reply' }]);
+      expect(ability.can('update', item)).toBe(true);
+      expect(ability.can('assign', item)).toBe(false);
+      expect(ability.can('read', item)).toBe(false);
+    }
+    expect(defineAbilityFor(user, { permissions: SYSTEM_ROLES.owner }, []).can('assign', item)).toBe(true);
+  });
+
   it('limits an agent with view membership to reads on that account', () => {
     const ability = defineAbilityFor(user, { permissions: SYSTEM_ROLES.agent }, [{ accountId: 'account-1', level: 'view' }]);
     expect(ability.can('read', subject('Conversation', { tenantId: 'tenant-1', accountId: 'account-1', assignedUserId: null }))).toBe(true);
@@ -33,5 +44,19 @@ describe('role and account ability intersection', () => {
     expect(ability.can('send', subject('Message', { tenantId: user.tenantId, accountId: 'reply-account' }))).toBe(true);
     expect(ability.can('connect', subject('WhatsAppAccount', { tenantId: user.tenantId, _id: 'manage-account' }))).toBe(true);
     expect(ability.can('read', subject('WhatsAppAccount', { tenantId: user.tenantId, _id: 'foreign-account' }))).toBe(false);
+  });
+
+  it('scopes manual call claims and reviews to accounts and role permissions', () => {
+    const accountId = 'account-1';
+    const member = defineAbilityFor(user, { permissions: ['calls:read', 'calls:claim', 'calls:review'] }, [
+      { accountId, level: 'view' }
+    ]);
+    const otherAccount = { tenantId: user.tenantId, accountId: 'account-2' };
+    expect(member.can('claim', subject('Call', { tenantId: user.tenantId, accountId }))).toBe(true);
+    expect(member.can('review', subject('Call', { tenantId: user.tenantId, accountId }))).toBe(true);
+    expect(member.can('review', subject('Call', otherAccount))).toBe(false);
+    const reader = defineAbilityFor(user, { permissions: ['calls:read'] }, [{ accountId, level: 'view' }]);
+    expect(reader.can('read', subject('Call', { tenantId: user.tenantId, accountId }))).toBe(true);
+    expect(reader.can('claim', subject('Call', { tenantId: user.tenantId, accountId }))).toBe(false);
   });
 });

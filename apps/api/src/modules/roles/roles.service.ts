@@ -9,13 +9,15 @@ import { AuditService } from '../audit/audit.service.js';
 import { type UserRecord } from '../users/user.schema.js';
 import { type RoleRecord } from './role.schema.js';
 import { Inject } from '@nestjs/common';
+import { AccountAccessService } from '../access/account-access.service.js';
 
 @Injectable()
 export class RolesService {
   constructor(
     @InjectModel('Role') private readonly roles: Model<RoleRecord>,
     @InjectModel('User') private readonly users: Model<UserRecord>,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(AccountAccessService) private readonly accountAccess: AccountAccessService
   ) {}
 
   async list(principal: Principal) {
@@ -32,7 +34,9 @@ export class RolesService {
       tenantId: new Types.ObjectId(currentTenantId()),
       name: input.name, description: input.description, permissions: input.permissions, isSystem: false
     });
-    await this.audit.record(principal.id, 'role.create', 'Role', role._id.toString());
+    await this.audit.record(principal.id, 'role.create', 'Role', role._id.toString(), {
+      before: null, after: { name: role.name, permissions: [...role.permissions] }
+    });
     return role;
   }
 
@@ -46,9 +50,13 @@ export class RolesService {
     if (input.name && input.name !== role.name && await this.roles.findOne({ name: input.name })) {
       throw new ConflictException('Role name already exists');
     }
+    const before = { name: role.name, permissions: [...role.permissions] };
     role.set(input);
     await role.save();
-    await this.audit.record(principal.id, 'role.update', 'Role', id);
+    await this.accountAccess.refreshTenant(principal.tenantId);
+    await this.audit.record(principal.id, 'role.update', 'Role', id, {
+      before, after: { name: role.name, permissions: [...role.permissions] }
+    });
     return role;
   }
 
@@ -57,8 +65,9 @@ export class RolesService {
     if (!role) throw new NotFoundException();
     if (role.isSystem) throw new ForbiddenException('System roles cannot be deleted');
     if (await this.users.countDocuments({ roleId: role._id })) throw new ConflictException('Role is assigned to users');
+    const before = { name: role.name, permissions: [...role.permissions] };
     await this.roles.deleteOne({ _id: role._id });
-    await this.audit.record(principal.id, 'role.delete', 'Role', id);
+    await this.audit.record(principal.id, 'role.delete', 'Role', id, { before, after: null });
     return { ok: true };
   }
 }

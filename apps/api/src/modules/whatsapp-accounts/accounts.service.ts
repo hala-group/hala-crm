@@ -40,7 +40,7 @@ export class AccountsService {
     return {
       _id: account._id.toString(), tenantId: account.tenantId.toString(), label: account.label,
       color: account.color, phoneNumber: account.phoneNumber, provider: account.provider,
-      status: account.status, desiredState: account.desiredState, assignedWorkerId: account.assignedWorkerId,
+      status: account.status, desiredState: account.desiredState, isDisabled: Boolean(account.isDisabled), assignedWorkerId: account.assignedWorkerId,
       lastError: account.lastError, cleanup: account.cleanup,
       capabilities: [...(account.provider === 'cloud_api' ? CLOUD_API_CAPABILITIES : BAILEYS_CAPABILITIES)]
     };
@@ -88,22 +88,52 @@ export class AccountsService {
       level: 'manage', grantedBy: new Types.ObjectId(principal.id), grantedAt: new Date()
     });
     await this.access.invalidate(principal.tenantId, principal.id, account._id.toString());
-    await this.audit.record(principal.id, 'account.create', 'WhatsAppAccount', account._id.toString());
+    await this.audit.record(principal.id, 'account.create', 'WhatsAppAccount', account._id.toString(), {
+      before: null, after: { label: account.label, provider: account.provider, isDisabled: false }
+    });
     return this.view(account);
   }
 
   async update(principal: Principal, id: string, input: UpdateAccountInput): Promise<AccountView> {
     const account = await this.get(principal, id, 'update');
     this.assertNotCleaning(account);
+    const before = { label: account.label, color: account.color };
     account.set(input);
     await account.save();
-    await this.audit.record(principal.id, 'account.update', 'WhatsAppAccount', id);
+    await this.audit.record(principal.id, 'account.update', 'WhatsAppAccount', id, {
+      before, after: { label: account.label, color: account.color }
+    });
+    return this.view(account);
+  }
+
+  async setDisabled(principal: Principal, id: string, disabled: boolean): Promise<AccountView> {
+    const account = await this.get(principal, id, 'update');
+    this.assertNotCleaning(account);
+    if (Boolean(account.isDisabled) === disabled) return this.view(account);
+
+    const before = { isDisabled: Boolean(account.isDisabled), desiredState: account.desiredState };
+    account.isDisabled = disabled;
+    if (disabled) {
+      account.desiredState = 'disconnected';
+      account.status = 'disconnected';
+    }
+    await account.save();
+
+    if (disabled) {
+      try { await this.commands.send({ type: 'disconnect', accountId: id, tenantId: principal.tenantId }); }
+      catch { /* The worker also observes desiredState on its next session tick. */ }
+    }
+
+    await this.audit.record(principal.id, disabled ? 'account.disable' : 'account.enable', 'WhatsAppAccount', id, {
+      before, after: { isDisabled: Boolean(account.isDisabled), desiredState: account.desiredState }
+    });
     return this.view(account);
   }
 
   async setConnection(principal: Principal, id: string, operation: 'connect' | 'disconnect' | 'logout') {
     const account = await this.get(principal, id, 'connect');
     this.assertNotCleaning(account);
+    if (operation === 'connect' && account.isDisabled) throw new ConflictException('Account is disabled');
     account.desiredState = operation === 'connect' ? 'connected' : 'disconnected';
     if (operation === 'connect') account.status = 'connecting';
     if (operation === 'disconnect') account.status = 'disconnected';
@@ -123,6 +153,7 @@ export class AccountsService {
   async syncHistory(principal: Principal, id: string): Promise<{ accepted: true }> {
     const account = await this.get(principal, id, 'connect');
     this.assertNotCleaning(account);
+    if (account.isDisabled) throw new ConflictException('Account is disabled');
     if (account.provider !== 'baileys') throw new UnprocessableEntityException('History import requires a linked WhatsApp account');
     if (account.status !== 'connected' || account.desiredState !== 'connected') throw new ConflictException('Account must be connected');
     if (!(await this.commands.send({ type: 'sync_history', accountId: id, tenantId: principal.tenantId }))) {
@@ -134,6 +165,7 @@ export class AccountsService {
 
   async clearChats(principal: Principal, id: string, progress?: CleanupProgress): Promise<{ deleted: { conversations: number; messages: number; media: number } }> {
     const account = await this.get(principal, id, 'update');
+    if (account.isDisabled) throw new ConflictException('Enable the account before clearing and reconnecting its history');
     if (account.provider !== 'baileys') throw new UnprocessableEntityException('History reimport requires a linked WhatsApp account');
     const tenantId = new Types.ObjectId(principal.tenantId);
 
@@ -171,7 +203,8 @@ export class AccountsService {
   }
 
   async getQr(principal: Principal, id: string): Promise<{ qr: string | null }> {
-    await this.get(principal, id, 'connect');
+    const account = await this.get(principal, id, 'connect');
+    if (account.isDisabled) throw new ConflictException('Account is disabled');
     const qr = await this.bus.get(`hala:qr:${id}`);
     return { qr };
   }
@@ -194,11 +227,13 @@ export class AccountsService {
       db.collection('history_cursors').deleteMany(dataScope)
     ]);
     const affected = await this.members.find({ accountId: account._id }).lean();
+    const accountLabel = account.label;
     await this.members.deleteMany(dataScope);
     await this.authStates.deleteMany(dataScope);
     for (const member of affected) await this.access.invalidate(principal.tenantId, member.userId.toString(), id);
     await this.audit.record(principal.id, 'account.delete', 'WhatsAppAccount', id,
-      { conversations: conversationResult.deletedCount, messages: messageResult.deletedCount, media: mediaCount });
+      { before: { label: accountLabel, isDisabled: Boolean(account.isDisabled) }, after: null,
+        conversations: conversationResult.deletedCount, messages: messageResult.deletedCount, media: mediaCount });
     await this.accounts.deleteOne({ _id: account._id, tenantId: account.tenantId,
       ...(account.cleanup ? { 'cleanup.id': account.cleanup.id } : {}) });
     await this.bus.publish({ type: 'account.deleted', tenantId: principal.tenantId, accountId: id });
@@ -214,13 +249,16 @@ export class AccountsService {
     await this.get(principal, id, 'members');
     const user = await this.users.findOne({ _id: userId, status: { $in: ['active', 'invited'] } }).lean();
     if (!user) throw new NotFoundException('User not found');
+    const existing = await this.members.findOne({ accountId: new Types.ObjectId(id), userId: new Types.ObjectId(userId) }).lean();
     const member = await this.members.findOneAndUpdate(
       { accountId: new Types.ObjectId(id), userId: new Types.ObjectId(userId) },
       { $set: { level, grantedBy: new Types.ObjectId(principal.id), grantedAt: new Date() }, $setOnInsert: { tenantId: new Types.ObjectId(principal.tenantId) } },
       { upsert: true, returnDocument: 'after' }
     );
     await this.access.invalidate(principal.tenantId, userId, id);
-    await this.audit.record(principal.id, 'account.member.grant', 'WhatsAppAccount', id, { userId, level });
+    await this.audit.record(principal.id, 'account.member.grant', 'WhatsAppAccount', id, {
+      affectedUserId: userId, before: { level: existing?.level ?? null }, after: { level }
+    });
     return member;
   }
 
@@ -230,7 +268,9 @@ export class AccountsService {
     if (!existing) throw new NotFoundException('Membership not found');
     await this.members.deleteOne({ _id: existing._id });
     await this.access.invalidate(principal.tenantId, userId, id);
-    await this.audit.record(principal.id, 'account.member.revoke', 'WhatsAppAccount', id, { userId });
+    await this.audit.record(principal.id, 'account.member.revoke', 'WhatsAppAccount', id, {
+      affectedUserId: userId, before: { level: existing.level }, after: { level: null }
+    });
     return { ok: true };
   }
 

@@ -22,7 +22,10 @@ describe('CallProcessor', () => {
     await processor.process(input);
     await processor.process(input);
     await processor.process({ ...input, status: 'missed' });
-    expect(events.map(event => event.type)).toEqual(['call.incoming', 'call.missed']);
+    await processor.process({ ...input, status: 'ended' });
+    await processor.process(input);
+    expect(events.map(event => event.type)).toEqual(['contact.interaction', 'call.incoming', 'call.missed']);
+    expect(await connection.collection('calls').findOne({ waCallId: 'call-1' })).toMatchObject({ status: 'missed' });
     expect(await connection.collection('calls').countDocuments({ waCallId: 'call-1' })).toBe(1);
     expect(await connection.collection('conversations').countDocuments({
       tenantId: new Types.ObjectId(input.tenantId), accountId: new Types.ObjectId(input.accountId)

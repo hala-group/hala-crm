@@ -1,6 +1,6 @@
 import { computed } from '@angular/core';
 import { signalStore, withComputed, withMethods, withState, patchState } from '@ngrx/signals';
-import { defineAbilityFor, isAccountPermission, policyFor, subject, type Permission } from '@hala/shared';
+import { defineAbilityFor, isAccountPermission, policyFor, subject, type FeatureKey, type Permission } from '@hala/shared';
 import { type Me } from './models';
 
 export const PermissionsStore = signalStore(
@@ -18,12 +18,13 @@ export const PermissionsStore = signalStore(
   })),
   withMethods(store => ({
     setCurrent(me: Me | null): void { patchState(store, { me }); },
+    feature(key: FeatureKey): boolean { return store.me()?.features?.includes(key) ?? false; },
     can(permission: Permission, accountId?: string): boolean {
       const rule = policyFor(permission);
       const current = store.me();
       if (!rule || !current) return false;
       const allowedFor = (id: string | undefined) => store.ability().can(rule[0], subject(rule[1], {
-        tenantId: current.tenantId, accountId: id, _id: id, assignedUserId: null
+        tenantId: current.tenantId, accountId: id, _id: id, assignedUserId: null, ownerUserId: current.id
       }));
       if (accountId || !isAccountPermission(permission)) return allowedFor(accountId);
       if (current.role.permissions.includes('accounts:access_all')) return allowedFor('*');

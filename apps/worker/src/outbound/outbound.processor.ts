@@ -14,6 +14,7 @@ interface StoredMessage {
   tenantId: Types.ObjectId; accountId: Types.ObjectId; conversationId: Types.ObjectId; contactId: Types.ObjectId;
   waMessageId: string; clientMessageId?: string; direction: 'in' | 'out'; type: MessageView['type'];
   timestamp: Date; status: MessageView['status']; statusHistory: { status: string; at: Date }[];
+  sentByUserId?: Types.ObjectId; sentByUserName?: string;
   outbound?: unknown; mediaId?: Types.ObjectId; text?: string; caption?: string;
   pendingEditText?: string; editedAt?: Date; revokedAt?: Date;
   raw?: { remoteJid?: string; participant?: string; messageType?: string };
@@ -46,11 +47,15 @@ export class OutboundProcessor {
     const account = await db.collection('whatsapp_accounts').findOne({ _id: accountId, tenantId });
     if (!account) throw new Error('Outbound account missing');
     if (account['cleanup']) return;
+    if ((command.operation === 'send' || command.operation === 'forward') &&
+        (message['status'] === 'sent' || message['status'] === 'delivered' || message['status'] === 'read')) return;
     const jid = contact['waId'] as string;
     const isGroup = Boolean(contact['isGroup'] || conversation['isGroup']);
     try {
+      if (command.operation !== 'read') {
+        if (account['isDisabled'] || account['desiredState'] !== 'connected') throw new Error(account['isDisabled'] ? 'ACCOUNT_DISABLED' : 'ACCOUNT_NOT_RUNNING');
+      }
       if (command.operation === 'send' || command.operation === 'forward') {
-        if (message['status'] === 'sent' || message['status'] === 'delivered' || message['status'] === 'read') return;
         const input = outgoingMessageSchema.parse(message['outbound']);
         const min = Math.max(0, Number(account['settings']?.['sendPacing']?.['minDelayMs'] ?? 500));
         const max = Math.max(min, Number(account['settings']?.['sendPacing']?.['maxDelayMs'] ?? 1500));
@@ -103,15 +108,26 @@ export class OutboundProcessor {
         }
         const request: ProviderSendRequest = { jid, input, messageId: message['waMessageId'] as string,
           media, mimeType, fileName, quoted, quotedText, target, forwarded: command.operation === 'forward' };
+        const latest = await db.collection('whatsapp_accounts').findOne({ _id: accountId, tenantId });
+        if (!latest || latest['isDisabled'] || latest['desiredState'] !== 'connected') throw new Error(latest?.['isDisabled'] ? 'ACCOUNT_DISABLED' : 'ACCOUNT_NOT_RUNNING');
         const waMessageId = await this.deps.manager.send(command.accountId, command.tenantId, request);
         const update = await messages.updateOne({ _id: messageId, tenantId, accountId, status: { $in: ['pending', 'failed'] } }, {
           $set: { status: 'sent', waMessageId, updatedAt: new Date() },
           $unset: { failureReason: '' }, $push: { statusHistory: { status: 'sent', at: new Date() } }
         });
         if (update.modifiedCount) {
+          await db.collection('contacts').updateOne({ _id: conversation['contactId'], tenantId }, {
+            $max: { lastInteractionAt: message['timestamp'] as Date }
+          });
           await db.collection('conversations').updateOne({ _id: conversation['_id'], tenantId, accountId, lastMessageAt: { $lte: message['timestamp'] as Date } },
             { $set: { lastMessageStatus: 'sent' } });
-          await this.publishStatus(command, conversation, 'sent', waMessageId);
+          if (message.sentByUserId) {
+            await db.collection('conversations').updateOne({ _id: conversation['_id'], tenantId, accountId,
+              $or: [{ lastResponderAt: { $exists: false } }, { lastResponderAt: { $lte: message.timestamp } }] },
+            { $set: { lastResponderUserId: message.sentByUserId,
+              lastResponderName: message.sentByUserName || 'غير محدد', lastResponderAt: message.timestamp } });
+          }
+          await this.publishStatus(command, conversation, 'sent', waMessageId, undefined, message.sentByUserName, message['timestamp'] as Date);
         }
       } else if (command.operation === 'edit') {
         const text = message['pendingEditText'] as string | undefined;
@@ -148,11 +164,14 @@ export class OutboundProcessor {
   }
 
   private async publishStatus(command: OutboundCommand, conversation: Record<string, unknown>,
-    status: 'sent' | 'delivered' | 'read' | 'failed', waMessageId?: string, failureReason?: string): Promise<void> {
+    status: 'sent' | 'delivered' | 'read' | 'failed', waMessageId?: string, failureReason?: string,
+    sentByUserName?: string, lastInteractionAt?: Date): Promise<void> {
     await this.deps.publish({
       type: 'message.status', tenantId: command.tenantId, accountId: command.accountId,
       conversationId: conversation['_id']!.toString(), assignedUserId: conversation['assignedUserId']?.toString() ?? null,
-      messageId: command.messageId, status, waMessageId, failureReason
+      messageId: command.messageId, status, waMessageId, failureReason,
+      sentByUserName: status === 'failed' ? undefined : sentByUserName,
+      lastInteractionAt: status === 'sent' ? lastInteractionAt?.toISOString() : undefined
     });
   }
 
@@ -169,6 +188,7 @@ export class OutboundProcessor {
       waMessageId: record['waMessageId'] as string, clientMessageId: record['clientMessageId'] as string | undefined,
       direction: 'out', type: record['type'] as MessageView['type'], timestamp: (record['timestamp'] as Date).toISOString(),
       status: record['status'] as MessageView['status'], text: record['text'] as string | undefined,
+      sentByUserId: record['sentByUserId']?.toString(), sentByUserName: record['sentByUserName'] as string | undefined,
       caption: record['caption'] as string | undefined, mediaId: record['mediaId']?.toString(),
       editedAt: (record['editedAt'] as Date | undefined)?.toISOString(), revokedAt: (record['revokedAt'] as Date | undefined)?.toISOString()
     };
@@ -196,12 +216,18 @@ export class OutboundProcessor {
     if (!updated.modifiedCount) return false;
     const conversation = await db.collection('conversations').findOne({ _id: record['conversationId'], tenantId, accountId });
     if (conversation) {
+      if (event.status === 'sent' && record.direction === 'out') {
+        await db.collection('contacts').updateOne({ _id: record['contactId'], tenantId }, {
+          $max: { lastInteractionAt: record['timestamp'] as Date }
+        });
+      }
       await db.collection('conversations').updateOne({ _id: conversation['_id'], tenantId, accountId, lastMessageAt: { $lte: record['timestamp'] as Date } },
         { $set: { lastMessageStatus: event.status } });
       await this.publishStatus({
         type: 'outbound', tenantId: event.tenantId, accountId: event.accountId,
         messageId: record._id.toString(), operation: 'send'
-      }, conversation, event.status, event.waMessageId);
+      }, conversation, event.status, event.waMessageId, undefined, record.sentByUserName,
+      event.status === 'sent' && record.direction === 'out' ? record['timestamp'] as Date : undefined);
     }
     return record.direction === 'in' && event.status === 'read';
   }

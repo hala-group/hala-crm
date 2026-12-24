@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Inject, Param, Patch, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { createUserSchema, idParamsSchema, inviteUserSchema, updateUserSchema, type CreateUserInput, type InviteUserInput } from '@hala/shared';
+import { idParamsSchema, inviteUserSchema, updateUserSchema, type InviteUserInput } from '@hala/shared';
 import { CheckPolicy } from '../../common/check-policy.decorator.js';
 import { type AuthenticatedRequest } from '../../common/auth.types.js';
 import { UsersService } from './users.service.js';
@@ -15,14 +15,6 @@ export class UsersController {
   @CheckPolicy('users:read')
   @ApiOperation({ summary: 'List users in the current tenant' })
   list(@Req() request: AuthenticatedRequest) { return this.users.list(request.principal); }
-
-  @Post()
-  @CheckPolicy('users:create')
-  @ApiOperation({ summary: 'Create an active user directly with default password 123456' })
-  @ApiBody({ schema: { type: 'object', required: ['email', 'name', 'roleId'], properties: { email: { type: 'string' }, name: { type: 'string' }, roleId: { type: 'string' } } } })
-  create(@Req() request: AuthenticatedRequest, @Body({ schema: createUserSchema }) body: CreateUserInput) {
-    return this.users.create(request.principal, body);
-  }
 
   @Post('invite')
   @CheckPolicy('users:create')

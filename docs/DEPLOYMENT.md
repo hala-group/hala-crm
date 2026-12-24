@@ -23,6 +23,34 @@ docker compose up -d --scale worker=4
 
 `MAX_SESSIONS_PER_WORKER` controls capacity per worker and is not an account or tenant limit. Each worker receives a unique runtime ID if `WORKER_ID` is unset. Redis leases and fencing tokens permit one live session per account. `LEASE_TTL_MS` controls failover time. Watch `hala_active_sessions`, queue age, and error counters in Observe. Scale worker count before the aggregate session count reaches total capacity; queue processors also scale with workers. For multiple API replicas, put them behind a load balancer and keep Redis Socket.IO adapter access.
 
+## Feature rollout configuration
+
+`FEATURE_FLAGS_JSON` is parsed and validated by the shared API and worker environment schema. The default is `{}`, so every flag is off. A flag may be enabled globally or allowlisted by tenant and user IDs. When both allowlists are present, both must match. Example for one test user in one tenant:
+
+```dotenv
+FEATURE_FLAGS_JSON={"follow-ups":{"enabled":true,"tenantIds":["TENANT_ID"],"userIds":["USER_ID"]}}
+```
+
+The manual call self-attestation/review workflow uses `calls-manual-attribution`. Keep it disabled until Hala accepts the manual record as the call-identity fallback. It can be restricted to a test tenant and users:
+
+```dotenv
+FEATURE_FLAGS_JSON={"calls-manual-attribution":{"enabled":true,"tenantIds":["TENANT_ID"],"userIds":["EMPLOYEE_ID","SUPERVISOR_ID"]}}
+```
+
+This workflow records the employee's claim and a separate supervisor decision; neither is provider-verified call identity. Claim and review actions are account-scoped and audited.
+
+Change the service environment and restart API and worker processes to apply it. This foundation does not include a runtime editor, live reload, or a frontend permission signal. A feature must check the flag in its API operation and expose its effective state to the UI before being enabled. Keep production flags disabled until its checks and rollback are verified.
+
+### Follow-ups rollout
+
+Follow-up screens, API operations, reminders and daily summaries are gated by `follow-ups`, disabled by default. `GET /me` returns the effective feature list, and the web app hides links and routes for features that are off for the user.
+
+### Email inbox rollout
+
+The email extension is off by default. With an `emails:manage` role, configure the IMAP host/port (993 implicit TLS or 143 required STARTTLS), SMTP host/port (implicit TLS or required STARTTLS), username, password, and sender address under **البريد**. The password is stored encrypted; it is never returned by the API. The worker records an activation cursor on first connection and does not import older mail. It checks for new mail every 60 seconds while enabled; Hala has not confirmed that target latency yet.
+
+After a dedicated test mailbox is configured, merge `"email-sync":{"enabled":true,"tenantIds":["TENANT_ID"]}` into the existing `FEATURE_FLAGS_JSON` object and restart both API and worker. Do not replace other feature keys when merging. Validate exact contact matching, unmatched-message review, mailbox read/location preservation, recovery after a disconnect, and a reply's body in both the Hala timeline and the mailbox's Sent folder. The user waived automated tests for this phase; the mailbox acceptance criteria stay open until the external test is performed. To stop new sync/send work, set `email-sync.enabled` to `false` and restart the API and all workers. Queued messages remain in the outbox; ambiguous SMTP attempts are never retried automatically.
+
 ## Cloud API
 
 Set `CLOUD_APP_SECRET`, `CLOUD_WEBHOOK_VERIFY_TOKEN`, and `CLOUD_GRAPH_VERSION` in `.env`. Register `https://YOUR_HOST/api/v1/webhooks/whatsapp/cloud` in the Meta app, subscribe to messages and statuses, and use the matching verify token. Add a Cloud number through the web app with its phone number ID, WABA ID, and long-lived system-user token. Connect the account; the worker validates Graph access. Approved templates and interactive messages use the same outbound queue. Token rotation currently requires a controlled maintenance update of the encrypted account token; there is no self-service rotation endpoint.

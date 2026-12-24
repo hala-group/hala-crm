@@ -58,7 +58,7 @@ describe('outbound pipeline with FakeProvider', () => {
     mongo = await MongoMemoryServer.create();
     await connect(mongo.getUri());
     const db = connection.db!;
-    await db.collection('whatsapp_accounts').insertOne({ _id: accountId, tenantId, provider: 'baileys',
+    await db.collection('whatsapp_accounts').insertOne({ _id: accountId, tenantId, provider: 'baileys', desiredState: 'connected',
       settings: { sendPacing: { minDelayMs: 0, maxDelayMs: 0 } } });
     await db.collection('contacts').insertOne({ _id: contactId, tenantId, waId: '201001234567@s.whatsapp.net' });
     await db.collection('conversations').insertOne({ _id: conversationId, tenantId, accountId, contactId,
@@ -76,12 +76,13 @@ describe('outbound pipeline with FakeProvider', () => {
   afterAll(async () => { await manager?.stop(); await disconnect(); await mongo?.stop(); });
 
   const base = { accountId: accountId.toString(), conversationId: conversationId.toString() };
-  async function save(input: OutgoingMessageInput) {
+  async function save(input: OutgoingMessageInput, sender?: { id: Types.ObjectId; name: string }) {
     const id = new Types.ObjectId();
     const waMessageId = input.clientMessageId.replaceAll('-', '').toUpperCase();
     await connection.db!.collection('messages').insertOne({ _id: id, tenantId, accountId, conversationId, contactId,
       waMessageId, clientMessageId: input.clientMessageId, type: input.type, direction: 'out', status: 'pending',
-      statusHistory: [], timestamp: new Date(), outbound: input });
+      statusHistory: [], timestamp: new Date(), outbound: input,
+      sentByUserId: sender?.id, sentByUserName: sender?.name });
     ids.push(id.toString());
     return { id: id.toString(), waMessageId };
   }
@@ -101,11 +102,22 @@ describe('outbound pipeline with FakeProvider', () => {
       { type: 'contacts', contacts: [{ name: 'Bob', phones: ['+201001234567'] }] },
       { type: 'poll', question: 'Ready?', options: ['Yes', 'No'], selectableCount: 1 }
     ] as Array<Omit<OutgoingMessageInput, 'accountId' | 'conversationId' | 'clientMessageId'>>;
+    const initialConversation = await connection.db!.collection('conversations').findOne({ _id: conversationId });
+    const initialMessageCount = await connection.db!.collection('messages').countDocuments({ conversationId });
     for (const variant of variants) {
       const input = { ...base, ...variant, clientMessageId: crypto.randomUUID() } as OutgoingMessageInput;
-      const { id } = await save(input);
+      const sender = variant.type === 'text' ? { id: new Types.ObjectId(), name: 'موظف الاختبار' } : undefined;
+      const { id } = await save(input, sender);
       await processor.process({ type: 'outbound', operation: 'send', tenantId: tenantId.toString(), accountId: accountId.toString(), messageId: id });
       expect((await connection.db!.collection('messages').findOne({ _id: new Types.ObjectId(id) }))?.['status']).toBe('sent');
+      if (sender) {
+        const savedMessage = await connection.db!.collection('messages').findOne({ _id: new Types.ObjectId(id) });
+        const savedConversation = await connection.db!.collection('conversations').findOne({ _id: conversationId });
+        expect(savedMessage?.['sentByUserId']).toEqual(sender.id);
+        expect(savedConversation).toMatchObject({ lastResponderUserId: sender.id, lastResponderName: sender.name });
+        expect(savedConversation?.['lastMessageAt']).toEqual(initialConversation?.['lastMessageAt']);
+        expect(await connection.db!.collection('messages').countDocuments({ conversationId })).toBe(initialMessageCount + 1);
+      }
     }
     expect(provider.sent.map(request => request.input.type)).toEqual(variants.map(variant => variant.type));
     expect(provider.recipientInbox.get('201001234567@s.whatsapp.net')?.map(item => item.input.type))
@@ -153,5 +165,10 @@ describe('outbound pipeline with FakeProvider', () => {
     await processor.process(command);
     expect((await connection.db!.collection('messages').findOne({ _id: new Types.ObjectId(saved.id) }))?.['status']).toBe('sent');
     expect(provider.sent.slice(-2).map(request => request.messageId)).toEqual([saved.waMessageId, saved.waMessageId]);
+    const sends = provider.sent.length;
+    await connection.db!.collection('whatsapp_accounts').updateOne({ _id: accountId }, { $set: { isDisabled: true } });
+    await processor.process(command);
+    expect(provider.sent).toHaveLength(sends);
+    expect((await connection.db!.collection('messages').findOne({ _id: new Types.ObjectId(saved.id) }))?.['status']).toBe('sent');
   });
 });

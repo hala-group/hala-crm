@@ -1,10 +1,13 @@
 import { z } from 'zod';
+import { featureFlagsSchema } from '../feature-flags.js';
 
 export const environmentSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   MONGO_URI: z.url().default('mongodb://localhost:27017/hala_crm'),
   REDIS_URL: z.url().default('redis://localhost:6379'),
+  FEATURE_FLAGS_JSON: featureFlagsSchema.default({}),
+  EMAIL_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
   CLOUD_GRAPH_VERSION: z.preprocess(value => value === '' ? undefined : value,
     z.string().regex(/^v\d+\.\d+$/).optional()),
   STORAGE_DRIVER: z.enum(['local', 's3', 'hostinger']).default('hostinger'),

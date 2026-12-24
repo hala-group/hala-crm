@@ -13,7 +13,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ScrollingModule } from '@angular/cdk/scrolling';
-import { contactPhoneNumber, type CallView, type ConversationView, type MessageSearchResultView } from '@hala/shared';
+import { contactPhoneNumber, followUpCreateSchema, subject, type CallView, type ConversationView, type EmailMessageView,
+  type FollowUpView, type MessageSearchResultView, type MessageView } from '@hala/shared';
 import { InboxStore, type FilterTab } from './inbox.store';
 import { CallHistoryStore } from './call-history.store';
 import { MessagesStore } from './messages.store';
@@ -27,11 +28,12 @@ import { PermissionsStore } from '../../core/permissions.store';
 import { RealtimeService } from '../../core/realtime.service';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { type MessageView, subject } from '@hala/shared';
-import { FormField, form, required } from '@angular/forms/signals';
+import { FormField, form, maxLength, required } from '@angular/forms/signals';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { closeMessageNotifications } from '../../core/message-notification.client';
+import { UsersStore } from '../users/users.store';
+import { cairoLocalToUtc } from '../follow-ups/follow-up-time';
 import {
   conversationPreview,
   conversationTimeFormat,
@@ -44,6 +46,7 @@ import {
 } from './message-display';
 
 type TimelineContentEntry = { kind: 'message'; id: string; timestamp: string; message: MessageView }
+  | { kind: 'email'; id: string; timestamp: string; email: EmailMessageView }
   | { kind: 'call'; id: string; timestamp: string; call: CallView };
 type TimelineEntry = TimelineContentEntry
   | { kind: 'date'; id: string; timestamp: string; label: string; firstInTimeline: boolean };
@@ -564,6 +567,9 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
           }
           <div #messagesPane class="messages" [attr.aria-busy]="messages.loading()" (scroll)="onMessagesScroll()">
             <div class="message-flow">
+              @if (emailTimelineError()) {
+                <div class="history-feedback" role="status">{{ emailTimelineError() }}</div>
+              }
               @if (messages.error() && displayMessages().length > 0) {
                 <div class="history-feedback" role="alert">
                   <span>{{ messages.error() }}</span>
@@ -612,6 +618,49 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
                     <strong>{{ callLabel(entry.call) }}</strong>
                     <time>{{ entry.call.startedAt | date: 'dd/MM/yyyy HH:mm' }}</time>
                   </div>
+                } @else if (entry.kind === 'email') {
+                  @let email = entry.email;
+                  <section class="email-timeline-entry" [class.outgoing]="email.direction === 'out'">
+                    <header>
+                      <span class="email-channel-badge">بريد إلكتروني</span>
+                      <time>{{ email.timestamp | date: 'dd/MM/yyyy HH:mm' }}</time>
+                      @if (email.direction === 'out') { <small>{{ emailStatusLabel(email.status) }}</small> }
+                      @else { <small>{{ email.isRead ? 'مقروءة' : 'غير مقروءة' }} · {{ email.mailboxFolder || 'INBOX' }}</small> }
+                    </header>
+                    <div class="email-party" dir="ltr">
+                      {{ email.direction === 'in' ? email.fromEmail : (email.toEmails[0] || email.fromEmail) }}
+                    </div>
+                    @if (email.subject) { <strong class="email-subject">{{ email.subject }}</strong> }
+                    @if (email.text) { <p class="email-body" dir="auto">{{ email.text }}</p> }
+                    @if (email.attachments.length) {
+                      <div class="email-attachments">
+                        @for (attachment of email.attachments; track attachment.id) {
+                          <button type="button" (click)="downloadEmailAttachment(conversation._id, email, attachment)">
+                            {{ attachment.fileName }}
+                          </button>
+                        }
+                      </div>
+                    }
+                    @if (email.direction === 'in') {
+                      <button class="email-reply-trigger" type="button" (click)="downloadEmailOriginal(conversation._id, email)">تنزيل الأصل</button>
+                    }
+                    @if (email.canReply && canSendEmail(conversation)) {
+                      @if (activeEmailReplyId() === email._id) {
+                        <div class="email-reply-box">
+                          <textarea rows="3" placeholder="اكتب رد البريد..." [value]="emailReplyText()" (input)="setEmailReplyText($event)"></textarea>
+                          @if (emailReplyError()) { <p role="alert">{{ emailReplyError() }}</p> }
+                          <div>
+                            <button type="button" [disabled]="emailReplySaving()" (click)="sendEmailReply(conversation, email)">
+                              {{ emailReplySaving() ? 'جارٍ الإرسال…' : 'إرسال الرد' }}
+                            </button>
+                            <button type="button" (click)="activeEmailReplyId.set(null); emailReplyError.set('')">إلغاء</button>
+                          </div>
+                        </div>
+                      } @else {
+                        <button class="email-reply-trigger" type="button" (click)="beginEmailReply(email)">رد عبر البريد</button>
+                      }
+                    }
+                  </section>
                 } @else {
                 @let message = entry.message;
                 @let quoted = getQuotedMessage(message);
@@ -750,7 +799,7 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
                     <p>{{ missingMessageContent(message) }}</p>
                   }
                   @if (message.failureReason) {
-                    <p role="alert">{{ message.failureReason }}</p>
+                    <p role="alert">{{ failureLabel(message.failureReason) }}</p>
                   }
                   <div class="actions">
                     @if (canSend(conversation)) {
@@ -879,6 +928,9 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
                     <span class="message-stamp">
                       @if (message.timestamp) {
                         <time>{{ message.timestamp | date: 'HH:mm' }}</time>
+                      }
+                      @if (message.direction === 'out') {
+                        <span class="message-sender">{{ message.sentByUserName || 'غير محدد' }}</span>
                       }
                       @if (message.direction === 'out') {
                         @switch (message.status) {
@@ -1100,6 +1152,80 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
               }
             </div>
 
+            <section class="details-section email-address-section">
+              <h4>عناوين البريد الإلكتروني</h4>
+              @if (contactEmails().length) {
+                <div class="contact-email-list">
+                  @for (address of contactEmails(); track address) {
+                    <div><span dir="ltr">{{ address }}</span>
+                      @if (permissions.can('contacts:update')) {
+                        <button type="button" [disabled]="emailAddressSaving()" (click)="removeContactEmail(conversation, address)" [attr.aria-label]="'حذف ' + address">×</button>
+                      }
+                    </div>
+                  }
+                </div>
+              } @else { <p>لم تسجل عناوين بريد لهذه الجهة.</p> }
+              @if (permissions.can('contacts:update')) {
+                <div class="add-contact-email">
+                  <input #contactEmailInput type="email" dir="ltr" placeholder="name@example.com" (keydown.enter)="$event.preventDefault(); addContactEmail(conversation, contactEmailInput)" />
+                  <button type="button" [disabled]="emailAddressSaving()" (click)="addContactEmail(conversation, contactEmailInput)">إضافة</button>
+                </div>
+              }
+              @if (emailAddressError()) { <p class="details-error" role="alert">{{ emailAddressError() }}</p> }
+              @if (emailAddressStatus()) { <p class="details-success" role="status">{{ emailAddressStatus() }}</p> }
+            </section>
+
+            <section class="details-section owner-section">
+              <h4>إسناد المحادثة</h4>
+              @if (permissions.can('conversations:assign', conversation.accountId)) {
+                @if (conversation.assignedUserId !== permissions.me()?.id) {
+                  <button type="button" class="assign-self" [disabled]="assignSaving()" (click)="assignConversation(conversation, permissions.me()?.id ?? null)">إسناد لي</button>
+                }
+                @if (permissions.can('users:read')) {
+                  <label>الموظف المسند إليه
+                    <select [disabled]="assignSaving()" (change)="onAssigneeChange($event, conversation)">
+                      <option value="" [selected]="!conversation.assignedUserId">غير مسندة</option>
+                      @for (user of usersStore.users(); track user._id) {
+                        @if (user.status === 'active') { <option [value]="user._id" [selected]="user._id === conversation.assignedUserId">{{ user.name }}</option> }
+                      }
+                    </select>
+                  </label>
+                }
+                @if (assignError()) { <p class="details-error" role="alert">{{ assignError() }}</p> }
+              } @else {
+                <p>{{ !conversation.assignedUserId ? 'غير مسندة' : conversation.assignedUserId === permissions.me()?.id ? 'مسندة لك' : 'مسندة لموظف آخر' }}</p>
+              }
+            </section>
+
+            <section class="details-section owner-section">
+              <h4>المسؤول عن العميل</h4>
+              @if (permissions.can('contacts:assign_owner') && permissions.can('users:read')) {
+                <label>الموظف المسؤول
+                  <select [disabled]="ownerSaving()"
+                    (change)="saveContactOwner($event, conversation)">
+                    <option value="" [selected]="!conversation.contactOwnerUserId">بدون مسؤول</option>
+                    @for (user of usersStore.users(); track user._id) {
+                      @if (user.status === 'active') { <option [value]="user._id" [selected]="user._id === conversation.contactOwnerUserId">{{ user.name }}</option> }
+                    }
+                  </select>
+                </label>
+                @if (ownerError()) { <p class="details-error" role="alert">{{ ownerError() }}</p> }
+              } @else {
+                <p>{{ conversation.contactOwnerName || 'لم يتم تعيين مسؤول لهذا العميل' }}</p>
+              }
+            </section>
+
+            @if (permissions.feature('follow-ups') && permissions.can('followups:manage', conversation.accountId)) {
+              <form class="details-section followup-create" (submit)="createFollowUp($event, conversation)">
+                <h4>إنشاء متابعة</h4>
+                <label>الموعد <input type="datetime-local" [formField]="followUpFields.dueAt" /></label>
+                <label>ملاحظة <textarea rows="3" [formField]="followUpFields.note"></textarea></label>
+                @if (followUpError()) { <p class="details-error" role="alert">{{ followUpError() }}</p> }
+                @if (followUpStatus()) { <p class="details-success" role="status">{{ followUpStatus() }}</p> }
+                <button type="submit" [disabled]="followUpSaving()">{{ followUpSaving() ? 'جارٍ الحفظ…' : 'إضافة متابعة' }}</button>
+              </form>
+            }
+
             <dl>
               <div>
                 <dt>رقم واتساب</dt>
@@ -1112,6 +1238,14 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
               <div>
                 <dt>الرقم المرتبط</dt>
                 <dd>{{ accountLabel(conversation.accountId) }}</dd>
+              </div>
+              <div>
+                <dt>آخر من رد</dt>
+                <dd>{{ conversation.lastResponderName || 'غير محدد' }}</dd>
+              </div>
+              <div>
+                <dt>آخر تواصل</dt>
+                <dd>{{ conversation.lastInteractionAt ? (conversation.lastInteractionAt | date:'medium') : 'غير متاح' }}</dd>
               </div>
               <div>
                 <dt>الحالة</dt>
@@ -1196,6 +1330,26 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
       .call-timeline-entry { align-self: center; display: flex; align-items: center; gap: .5rem; padding: .45rem .8rem; border-radius: .7rem; background: #e8f1ed; color: #274b40; font-size: .85rem; }
       .call-timeline-entry.missed { background: #fce9e8; color: #a52b2b; }
       .call-timeline-entry time { color: inherit; opacity: .75; }
+      .email-timeline-entry { align-self: flex-end; width: min(82%, 42rem); margin: .45rem 0; padding: .75rem .9rem; border: 1px solid #cfe2d8; border-radius: .8rem; background: #f2faf6; color: #19342e; box-shadow: 0 1px 2px #0b141a12; }
+      .email-timeline-entry.outgoing { align-self: flex-start; background: #f3f6fb; border-color: #d9e1ef; }
+      .email-timeline-entry > header { display: flex; align-items: center; gap: .55rem; margin-block-end: .5rem; color: #667781; font-size: .72rem; }
+      .email-channel-badge { padding: .15rem .45rem; border-radius: 999px; background: #e0f2e9; color: #116149; font-weight: 700; }
+      .email-party { overflow-wrap: anywhere; color: #52636c; font-size: .75rem; }
+      .email-subject { display: block; margin-block: .35rem; }
+      .email-body { margin: .4rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .email-attachments, .email-reply-box > div { display: flex; flex-wrap: wrap; gap: .4rem; }
+      .email-attachments button, .email-reply-trigger, .email-reply-box button { padding: .35rem .55rem; border: 1px solid #c8d7d0; border-radius: .45rem; background: white; color: #116149; cursor: pointer; }
+      .email-reply-box { display: grid; gap: .4rem; margin-block-start: .55rem; }
+      .email-reply-box textarea { width: 100%; min-height: 4.5rem; resize: vertical; border: 1px solid #cbd5d1; border-radius: .5rem; padding: .5rem; font: inherit; }
+      .email-reply-box p { margin: 0; color: #a02626; }
+      .email-timeline-entry > header small { margin-inline-start: auto; }
+      .contact-email-list { display: grid; gap: .3rem; margin-block: .4rem; }
+      .contact-email-list > div { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem .5rem; border: 1px solid #e1e7e4; border-radius: .45rem; }
+      .contact-email-list span { overflow-wrap: anywhere; }
+      .contact-email-list button { border: 0; background: transparent; color: #a02626; cursor: pointer; font-size: 1.2rem; }
+      .add-contact-email { display: flex; gap: .35rem; margin-block-start: .45rem; }
+      .add-contact-email input { flex: 1; min-width: 0; padding: .4rem; border: 1px solid #cbd5d1; border-radius: .4rem; }
+      .add-contact-email button { border: 1px solid #b8d4c8; border-radius: .4rem; background: #f2faf6; color: #116149; cursor: pointer; }
       .inbox > aside:not(.details),
       .inbox > article {
         min-width: 0;
@@ -1562,6 +1716,17 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
         font-weight: 600;
         color: #475569;
       }
+      .owner-section, .followup-create { border-block-end: 1px solid #e6eee9; }
+      .owner-section label, .followup-create label { display: grid; gap: .35rem; margin-block: .45rem; color: #52675e; font-size: .8rem; }
+      .owner-section select, .followup-create input, .followup-create textarea {
+        box-sizing: border-box; width: 100%; min-height: 2.5rem; border: 1px solid #ccd8d0; border-radius: .5rem;
+        padding: .5rem; font: inherit; color: #19342e; background: white;
+      }
+      .assign-self { min-height: 2.25rem; padding: .35rem .8rem; border: 1px solid #14745b; border-radius: .5rem; background: #f2faf6; color: #14745b; font: inherit; cursor: pointer; }
+      .assign-self:disabled { opacity: .55; cursor: wait; }
+      .followup-create button { width: 100%; min-height: 2.5rem; border: 0; border-radius: .5rem; background: #14745b; color: white; font: inherit; }
+      .details-error { margin: .3rem 0; color: #a33b2e; font-size: .8rem; }
+      .details-success { margin: .3rem 0; color: #1b7654; font-size: .8rem; }
       .tags-section {
         border-block-end: 1px solid #e6eee9;
       }
@@ -2522,6 +2687,11 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
         color: #667781;
         white-space: nowrap;
       }
+      .message-sender {
+        color: #667781;
+        direction: rtl;
+        white-space: nowrap;
+      }
       .receipt {
         width: 1rem;
         height: 0.75rem;
@@ -3112,12 +3282,22 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class InboxComponent implements OnInit {
+  failureLabel(reason: string): string {
+    switch (reason) {
+      case 'RECIPIENT_NOT_REGISTERED': return 'لم يتم العثور على هذا الرقم في واتساب. تحقق من رمز الدولة والرقم.';
+      case 'RECIPIENT_LOOKUP_FAILED': return 'تعذر التحقق من الرقم عبر واتساب. حاول مرة أخرى لاحقًا.';
+      case 'bad-request': return 'رفض واتساب الطلب. تحقق من الرقم وحالة الحساب ثم أعد المحاولة.';
+      case 'ACCOUNT_NOT_RUNNING': return 'حساب واتساب غير متصل.';
+      default: return reason;
+    }
+  }
   readonly inbox = inject(InboxStore);
   readonly calls = inject(CallHistoryStore);
   readonly messages = inject(MessagesStore);
   readonly accounts = inject(AccountsStore);
   readonly composer = inject(ComposerStore);
   readonly permissions = inject(PermissionsStore);
+  readonly usersStore = inject(UsersStore);
   readonly realtime = inject(RealtimeService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -3144,8 +3324,6 @@ export class InboxComponent implements OnInit {
   readonly inChatSearchQuery = signal('');
   readonly inChatMatchIndex = signal(0);
   private readonly inChatSearchInput = viewChild<ElementRef<HTMLInputElement>>('inChatSearchInput');
-  private readonly newTagInput = viewChild<ElementRef<HTMLInputElement>>('newTagInput');
-  private readonly tagFilterDetails = viewChild<ElementRef<HTMLDetailsElement>>('tagFilterDetails');
 
   readonly inChatMatches = computed(() => {
     const query = this.inChatSearchQuery().trim().toLowerCase();
@@ -3181,6 +3359,8 @@ export class InboxComponent implements OnInit {
     this.inbox.items().find((item) => item._id === this.inbox.selectedId()),
   );
   readonly displayMessages = computed(() => visibleMessages(this.messages.items()));
+  readonly emailEnabled = signal(false);
+  readonly emailTimeline = signal<EmailMessageView[]>([]);
   readonly conversationItems = computed(() => [...this.inbox.items()].sort((a, b) =>
     this.activityTime(b).localeCompare(this.activityTime(a))));
   readonly timelineItems = computed<TimelineEntry[]>(() => {
@@ -3191,7 +3371,9 @@ export class InboxComponent implements OnInit {
     const calls: TimelineContentEntry[] = this.calls.items()
       .filter(call => call.accountId === selected.accountId && call.contactId === selected.contactId)
       .map(call => ({ kind: 'call', id: `call:${call._id}`, timestamp: call.startedAt, call }));
-    const sorted = [...messages, ...calls].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const emails: TimelineContentEntry[] = this.emailEnabled() && this.permissions.can('emails:read', selected.accountId)
+      ? this.emailTimeline().map(email => ({ kind: 'email', id: `email:${email._id}`, timestamp: email.timestamp, email })) : [];
+    const sorted = [...messages, ...emails, ...calls].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     const timeline: TimelineEntry[] = [];
     let previousDay: string | null = null;
     for (const entry of sorted) {
@@ -3241,7 +3423,26 @@ export class InboxComponent implements OnInit {
   readonly profileMediaError = signal(false);
   readonly newChatError = signal<string | null>(null);
   readonly actionError = signal<string | null>(null);
+  readonly assignSaving = signal(false);
+  readonly assignError = signal('');
+  readonly ownerSaving = signal(false);
+  readonly ownerError = signal('');
+  readonly followUpSaving = signal(false);
+  readonly followUpError = signal('');
+  readonly followUpStatus = signal('');
+  readonly contactEmails = signal<string[]>([]);
+  readonly emailAddressSaving = signal(false);
+  readonly emailAddressError = signal('');
+  readonly emailAddressStatus = signal('');
+  readonly emailTimelineError = signal('');
+  readonly activeEmailReplyId = signal<string | null>(null);
+  readonly emailReplyText = signal('');
+  readonly emailReplySaving = signal(false);
+  readonly emailReplyError = signal('');
+  readonly followUpDraft = signal({ dueAt: '', note: '' });
+  readonly followUpFields = form(this.followUpDraft, path => { required(path.dueAt); required(path.note); maxLength(path.note, 1000); });
   private searchDebounce: ReturnType<typeof setTimeout> | null = null;
+  private emailRefreshTimer: ReturnType<typeof setInterval> | null = null;
   readonly newChat = signal({ accountId: '', to: '', text: '' });
   readonly newChatFields = form(this.newChat, (path) => {
     required(path.accountId);
@@ -3263,7 +3464,12 @@ export class InboxComponent implements OnInit {
     this.detailsPanel.set('contact');
     this.showContactDetails.set(true);
     const id = this.selected()?._id;
+    const conversation = this.selected();
     if (id) void this.refreshProfile(id);
+    if (conversation && this.permissions.can('contacts:read')) void this.loadContactEmails(conversation._id);
+    if (conversation && this.emailEnabled() && this.permissions.can('emails:read', conversation.accountId)) {
+      void this.loadEmailTimeline(conversation._id);
+    }
     afterNextRender(() => this.contactDetailsCloseButton()?.nativeElement.focus(), {
       injector: this.injector,
     });
@@ -3277,6 +3483,128 @@ export class InboxComponent implements OnInit {
   }
   showContactInfo(): void {
     this.detailsPanel.set('contact');
+  }
+  private async loadContactEmails(conversationId: string): Promise<void> {
+    try {
+      const result = await firstValueFrom(this.http.get<{ emails: string[] }>(`/api/v1/conversations/${conversationId}/email-addresses`));
+      if (this.selected()?._id === conversationId) this.contactEmails.set(result.emails);
+    } catch {
+      if (this.selected()?._id === conversationId) this.emailAddressError.set('تعذر تحميل عناوين البريد.');
+    }
+  }
+  async addContactEmail(conversation: ConversationView, input: HTMLInputElement): Promise<void> {
+    const address = input.value.trim().toLocaleLowerCase('en');
+    if (!address || !input.validity.valid) {
+      this.emailAddressError.set('أدخل عنوان بريد إلكتروني صحيحًا.');
+      return;
+    }
+    if (this.contactEmails().includes(address)) {
+      input.value = '';
+      return;
+    }
+    await this.saveContactEmails(conversation, [...this.contactEmails(), address]);
+    if (!this.emailAddressError()) input.value = '';
+  }
+  async removeContactEmail(conversation: ConversationView, address: string): Promise<void> {
+    await this.saveContactEmails(conversation, this.contactEmails().filter(item => item !== address));
+  }
+  private async saveContactEmails(conversation: ConversationView, emails: string[]): Promise<void> {
+    this.emailAddressSaving.set(true);
+    this.emailAddressError.set('');
+    this.emailAddressStatus.set('');
+    try {
+      const result = await firstValueFrom(this.http.put<{ emails: string[] }>(
+        `/api/v1/conversations/${conversation._id}/email-addresses`, { emails }));
+      this.contactEmails.set(result.emails);
+      this.emailAddressStatus.set('تم تحديث عناوين البريد.');
+      if (this.emailEnabled()) void this.loadEmailTimeline(conversation._id);
+    } catch {
+      this.emailAddressError.set('تعذر حفظ عناوين البريد. تحقق من صلاحيتك وحاول مجددًا.');
+    } finally { this.emailAddressSaving.set(false); }
+  }
+  private async loadEmailTimeline(conversationId: string): Promise<void> {
+    if (!this.emailEnabled() || !this.permissions.can('emails:read')) return;
+    this.emailTimelineError.set('');
+    try {
+      const items = await firstValueFrom(this.http.get<EmailMessageView[]>(`/api/v1/conversations/${conversationId}/emails`));
+      if (this.selected()?._id === conversationId) this.emailTimeline.set(items);
+    } catch {
+      if (this.selected()?._id === conversationId) this.emailTimelineError.set('تعذر تحميل رسائل البريد.');
+    }
+  }
+  private startEmailRefresh(conversationId: string): void {
+    this.clearEmailRefresh();
+    if (!this.emailEnabled() || !this.permissions.can('emails:read')) return;
+    void this.loadEmailTimeline(conversationId);
+    this.emailRefreshTimer = setInterval(() => {
+      if (this.selected()?._id === conversationId) void this.loadEmailTimeline(conversationId);
+      else this.clearEmailRefresh();
+    }, 60_000);
+  }
+  private clearEmailRefresh(): void {
+    if (this.emailRefreshTimer) clearInterval(this.emailRefreshTimer);
+    this.emailRefreshTimer = null;
+  }
+  canSendEmail(conversation: ConversationView): boolean {
+    return this.canSend(conversation) && this.permissions.can('emails:send', conversation.accountId);
+  }
+  emailStatusLabel(status: EmailMessageView['status']): string {
+    const labels: Record<EmailMessageView['status'], string> = {
+      received: 'وارد', queued: 'بانتظار الإرسال', sending: 'جارٍ الإرسال', sent: 'تم الإرسال',
+      delivery_unknown: 'تعذر تأكيد التسليم', failed: 'فشل الإرسال'
+    };
+    return labels[status];
+  }
+  beginEmailReply(email: EmailMessageView): void {
+    this.activeEmailReplyId.set(email._id);
+    this.emailReplyText.set('');
+    this.emailReplyError.set('');
+  }
+  setEmailReplyText(event: Event): void { this.emailReplyText.set((event.target as HTMLTextAreaElement).value); }
+  async sendEmailReply(conversation: ConversationView, email: EmailMessageView): Promise<void> {
+    const text = this.emailReplyText().trim();
+    if (!text) { this.emailReplyError.set('اكتب نص الرد أولًا.'); return; }
+    const to = email.direction === 'in' ? email.fromEmail : email.toEmails[0];
+    if (!to) { this.emailReplyError.set('تعذر تحديد عنوان الرد.'); return; }
+    this.emailReplySaving.set(true);
+    this.emailReplyError.set('');
+    try {
+      const result = await firstValueFrom(this.http.post<EmailMessageView>(
+        `/api/v1/conversations/${conversation._id}/emails/reply`, {
+          clientMessageId: globalThis.crypto.randomUUID(), emailMessageId: email._id, to, text
+        }));
+      this.emailTimeline.update(items => [...items.filter(item => item._id !== result._id), result]
+        .sort((left, right) => left.timestamp.localeCompare(right.timestamp)));
+      this.activeEmailReplyId.set(null);
+      this.emailReplyText.set('');
+    } catch {
+      this.emailReplyError.set('تعذر إرسال الرد. تحقق من صلاحية الرد وعنوان المستلم.');
+    } finally { this.emailReplySaving.set(false); }
+  }
+  async downloadEmailAttachment(conversationId: string, email: EmailMessageView,
+    attachment: EmailMessageView['attachments'][number]): Promise<void> {
+    try {
+      const blob = await firstValueFrom(this.http.get(
+        `/api/v1/conversations/${conversationId}/emails/${email._id}/attachments/${attachment.id}`, { responseType: 'blob' }));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = attachment.fileName;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch { this.emailTimelineError.set('تعذر تنزيل المرفق.'); }
+  }
+  async downloadEmailOriginal(conversationId: string, email: EmailMessageView): Promise<void> {
+    try {
+      const blob = await firstValueFrom(this.http.get(
+        `/api/v1/conversations/${conversationId}/emails/${email._id}/original`, { responseType: 'blob' }));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `email-${email._id}.eml`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { this.emailTimelineError.set('تعذر تنزيل أصل الرسالة.'); }
   }
   private async refreshProfile(id: string): Promise<void> {
     try {
@@ -3319,12 +3647,27 @@ export class InboxComponent implements OnInit {
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.cancelSearchDebounce());
     this.destroyRef.onDestroy(() => this.messageFlowObserver?.disconnect());
+    this.destroyRef.onDestroy(() => this.clearEmailRefresh());
     void this.inbox.load();
     void this.inbox.loadTags();
     if (this.permissions.can('calls:read')) void this.calls.load();
+    if (this.permissions.can('users:read')) void this.usersStore.load().catch(() => {});
+    if (this.permissions.can('emails:read')) {
+      void firstValueFrom(this.http.get<{ enabled: boolean }>('/api/v1/emails/capabilities'))
+        .then(result => {
+          this.emailEnabled.set(result.enabled);
+          const conversation = this.selected();
+          if (result.enabled && conversation) this.startEmailRefresh(conversation._id);
+        }).catch(() => this.emailEnabled.set(false));
+    }
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const id = params.get('conversationId');
       if (!id) {
+        this.clearEmailRefresh();
+        this.emailTimeline.set([]);
+        this.contactEmails.set([]);
+        this.assignError.set('');
+        this.ownerError.set('');
         this.messageFlowObserver?.disconnect();
         this.messageFlowObserver = null;
         this.followLatestConversationId = null;
@@ -3362,6 +3705,13 @@ export class InboxComponent implements OnInit {
         .catch(() => this.actionError.set('لا يمكنك فتح هذه المحادثة'));
     });
     void this.accounts.load();
+    const query = this.route.snapshot.queryParamMap;
+    const recipient = query.get('newChat');
+    if (recipient) {
+      this.newChat.set({ accountId: query.get('accountId') ?? '', to: recipient, text: '' });
+      this.showNewChat.set(true);
+      void this.router.navigate([], { queryParams: {}, replaceUrl: true });
+    }
   }
   refresh(): void {
     this.cancelSearchDebounce();
@@ -3437,6 +3787,57 @@ export class InboxComponent implements OnInit {
     const current = conversation.tags || [];
     const updated = current.filter((t) => t !== tagToRemove);
     await this.inbox.updateTags(conversation._id, updated);
+  }
+
+  onAssigneeChange(event: Event, conversation: ConversationView): void {
+    void this.assignConversation(conversation, (event.target as HTMLSelectElement).value || null);
+  }
+
+  async assignConversation(conversation: ConversationView, userId: string | null): Promise<void> {
+    this.assignSaving.set(true);
+    this.assignError.set('');
+    try {
+      const updated = await firstValueFrom(this.http.post<ConversationView>(
+        `/api/v1/conversations/${conversation._id}/assign`, { userId }));
+      this.inbox.apply(updated);
+    } catch {
+      this.assignError.set('تعذر إسناد المحادثة. تأكد أن الموظف نشط وله وصول إلى رقم واتساب هذا.');
+      this.inbox.apply({ ...conversation });
+    } finally { this.assignSaving.set(false); }
+  }
+
+  async saveContactOwner(event: Event, conversation: ConversationView): Promise<void> {
+    const ownerUserId = (event.target as HTMLSelectElement).value || null;
+    this.ownerSaving.set(true);
+    this.ownerError.set('');
+    try {
+      const updated = await firstValueFrom(this.http.patch<ConversationView>(`/api/v1/contacts/${conversation.contactId}/owner`, {
+        accountId: conversation.accountId, ownerUserId
+      }));
+      this.inbox.apply(updated);
+    } catch {
+      this.ownerError.set('تعذر تغيير المسؤول. تأكد من وصوله إلى رقم واتساب المحدد.');
+      this.inbox.apply(conversation);
+    } finally { this.ownerSaving.set(false); }
+  }
+
+  async createFollowUp(event: Event, conversation: ConversationView): Promise<void> {
+    event.preventDefault();
+    const draft = this.followUpDraft();
+    const dueAt = cairoLocalToUtc(draft.dueAt);
+    if (Number.isNaN(dueAt.getTime())) { this.followUpError.set('أدخل موعدًا صالحًا.'); return; }
+    const parsed = followUpCreateSchema.safeParse({ accountId: conversation.accountId, contactId: conversation.contactId,
+      dueAt: dueAt.toISOString(), note: draft.note });
+    if (!parsed.success) { this.followUpError.set('أدخل موعدًا وملاحظة لا تتجاوز 1000 حرف.'); return; }
+    this.followUpSaving.set(true);
+    this.followUpError.set('');
+    this.followUpStatus.set('');
+    try {
+      await firstValueFrom(this.http.post<FollowUpView>('/api/v1/follow-ups', parsed.data));
+      this.followUpDraft.set({ dueAt: '', note: '' });
+      this.followUpStatus.set('تمت إضافة المتابعة.');
+    } catch { this.followUpError.set('تعذر إنشاء المتابعة. تحقق من صلاحية الرقم ثم أعد المحاولة.'); }
+    finally { this.followUpSaving.set(false); }
   }
 
   async toggleArchiveConversation(conversation: ConversationView): Promise<void> {
@@ -3560,12 +3961,15 @@ export class InboxComponent implements OnInit {
       this.detailsPanel.set('contact');
       this.profileMediaItems.set([]);
       this.profileMediaCursor.set(null);
+      this.emailTimeline.set([]);
+      this.contactEmails.set([]);
     }
     this.messageFlowObserver?.disconnect();
     this.messageFlowObserver = null;
     this.followLatestConversationId = item._id;
     this.inbox.select(item._id);
     if (changed) void this.refreshProfile(item._id);
+    this.startEmailRefresh(item._id);
     if (updateUrl && changed) void this.router.navigate(['/inbox', item._id]);
     void this.messages
       .select(item._id)

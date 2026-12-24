@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth.guard';
-import { permissionGuard } from './core/permission.guard';
+import { accountManagementGuard, emailPageGuard, permissionGuard } from './core/permission.guard';
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./features/auth/login.component').then(m => m.LoginComponent) },
@@ -10,10 +10,15 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'inbox' },
       { path: 'dashboard', loadComponent: () => import('./features/home/home-dashboard.component').then(m => m.HomeDashboardComponent) },
+      { path: 'access-denied', loadComponent: () => import('./features/access/access-denied.component').then(m => m.AccessDeniedComponent) },
       { path: 'inbox', canActivate: [permissionGuard('conversations:read')], loadComponent: () => import('./features/inbox/inbox.component').then(m => m.InboxComponent) },
       { path: 'inbox/:conversationId', canActivate: [permissionGuard('conversations:read')], loadComponent: () => import('./features/inbox/inbox.component').then(m => m.InboxComponent) },
       { path: 'calls', canActivate: [permissionGuard('calls:read')], loadComponent: () => import('./features/calls/calls.component').then(m => m.CallsComponent) },
-      { path: 'accounts', canActivate: [permissionGuard('accounts:create')], loadComponent: () => import('./features/accounts/accounts.component').then(m => m.AccountsComponent) },
+      { path: 'follow-ups', canActivate: [permissionGuard('followups:read', 'follow-ups')], loadComponent: () => import('./features/follow-ups/follow-ups.component').then(m => m.FollowUpsComponent) },
+      { path: 'companies', canActivate: [permissionGuard('companies:read', 'companies-import')], loadComponent: () => import('./features/companies/companies.component').then(m => m.CompaniesComponent) },
+      { path: 'reports', canActivate: [permissionGuard('reports:read', 'reports')], loadComponent: () => import('./features/reports/reports.component').then(m => m.ReportsComponent) },
+      { path: 'emails', canActivate: [emailPageGuard], loadComponent: () => import('./features/emails/emails.component').then(m => m.EmailsComponent) },
+      { path: 'accounts', canActivate: [accountManagementGuard], loadComponent: () => import('./features/accounts/accounts.component').then(m => m.AccountsComponent) },
       { path: 'users', canActivate: [permissionGuard('users:read')], loadComponent: () => import('./features/users/users.component').then(m => m.UsersComponent) },
       { path: 'roles', canActivate: [permissionGuard('roles:read')], loadComponent: () => import('./features/roles/roles.component').then(m => m.RolesComponent) },
       { path: 'audit', canActivate: [permissionGuard('audit:read')], loadComponent: () => import('./features/audit/audit.component').then(m => m.AuditComponent) },

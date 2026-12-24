@@ -89,6 +89,7 @@ export class AccountCleanupService implements OnModuleInit, OnModuleDestroy {
   async start(principal: Principal, id: string, operation: AccountCleanupView['operation']): Promise<AccountCleanupAccepted> {
     const action = operation === 'delete' ? 'delete' : 'update';
     const account = await this.accounts.get(principal, id, action);
+    if (operation === 'clear' && account.isDisabled) throw new ConflictException('Account is disabled');
     if (operation === 'clear' && account.provider !== 'baileys') {
       throw new UnprocessableEntityException('History reimport requires a linked WhatsApp account');
     }
@@ -102,7 +103,8 @@ export class AccountCleanupService implements OnModuleInit, OnModuleDestroy {
     const cleanup: AccountCleanupView = { id: randomUUID(), operation, state: 'queued', requestedAt: new Date().toISOString(),
       processedMedia: account.cleanup?.processedMedia ?? 0, totalMedia: account.cleanup?.totalMedia ?? 0 };
     const locked = await this.model.findOneAndUpdate({ $and: [
-      { _id: id, $or: [{ cleanup: { $exists: false } }, { 'cleanup.state': 'failed' }] },
+      { _id: id, ...(operation === 'clear' ? { isDisabled: { $ne: true } } : {}),
+        $or: [{ cleanup: { $exists: false } }, { 'cleanup.state': 'failed' }] },
       accessibleBy(principal.ability, action).ofType('WhatsAppAccount')
     ] }, { $set: { cleanup, desiredState: 'disconnected' } }, { returnDocument: 'after' });
     if (!locked) throw new ConflictException('Account cleanup already in progress');

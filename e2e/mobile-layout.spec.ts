@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+// Keep the production service worker from bypassing Playwright's mocked API.
+test.use({ serviceWorkers: 'block' });
+
 const accountId = '507f1f77bcf86cd799439011';
 const secondAccountId = '507f1f77bcf86cd799439012';
 const providerCapabilities = ['text', 'image', 'video', 'audio', 'voice', 'document', 'sticker', 'location',
@@ -177,7 +180,7 @@ test('mobile drawer traps focus, closes with Escape, backdrop and navigation', a
   await trigger.click();
   await expect(dialog).toBeVisible();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  await expect(dialog.getByRole('link', { name: 'الأرقام', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'إدارة الأرقام', exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'إغلاق قائمة التنقل' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.locator('.search-box input').evaluate(input => (input as HTMLInputElement).focus());
@@ -220,16 +223,50 @@ test('compact account picker keeps labels, phones, selection and filters working
   await expect(selector).toHaveAccessibleName('تصفية حسب الرقم: كل الأرقام');
 });
 
-test('drawer respects user permissions and desktop keeps inline navigation', async ({ page }) => {
+test('a viewer opening account management directly reaches the access explanation', async ({ page }) => {
+  await openInbox(page, true);
+  await page.goto('/accounts');
+  await expect(page).toHaveURL(/\/access-denied$/);
+  await expect(page.getByRole('heading', { name: 'لا تملك صلاحية فتح هذه الصفحة' })).toBeVisible();
+  await expect(page.locator('.account-card')).toHaveCount(0);
+});
+
+test('drawer respects permissions and switches to the desktop sidebar', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openInbox(page, true);
   await page.getByRole('button', { name: 'فتح قائمة التنقل' }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('link', { name: 'المحادثات', exact: true })).toBeVisible();
   await expect(drawer.getByRole('link', { name: 'المستخدمون', exact: true })).toHaveCount(0);
-  await expect(drawer.getByRole('link', { name: 'الأرقام', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('link', { name: 'إدارة الأرقام', exact: true })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(drawer).toBeHidden();
-  await expect(page.getByRole('navigation', { name: 'التنقل الرئيسي', exact: true })).toBeVisible();
+  const sidebar = page.getByRole('navigation', { name: 'التنقل الرئيسي', exact: true });
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: 'المحادثات', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: 'المستخدمون', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'فتح قائمة التنقل' })).toBeHidden();
 });
+
+for (const width of [320, 768, 1024, 1025, 1440, 1920]) {
+  test(`sidebar navigation fits a ${width}px viewport`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openInbox(page);
+    const sidebar = page.getByRole('navigation', { name: 'التنقل الرئيسي', exact: true });
+    const trigger = page.getByRole('button', { name: 'فتح قائمة التنقل' });
+    if (width <= 1024) {
+      await expect(sidebar).toBeHidden();
+      await trigger.click();
+      await expect(page.getByRole('dialog').getByRole('link', { name: 'المحادثات', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    } else {
+      await expect(sidebar).toBeVisible();
+      await expect(trigger).toBeHidden();
+      await expect(sidebar.getByRole('link', { name: 'المحادثات', exact: true })).toHaveClass(/active/);
+      await sidebar.getByRole('link', { name: 'إدارة الأرقام' }).click();
+      await expect(page).toHaveURL(/\/accounts$/);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}

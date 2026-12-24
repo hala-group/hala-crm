@@ -128,6 +128,7 @@ export class AuthService {
   async createInvitation(userId: string, tenantId: string): Promise<{ token: string; expiresAt: Date }> {
     const token = `${tenantId}.${randomBytes(32).toString('base64url')}`;
     const expiresAt = new Date(Date.now() + 7 * 86400_000);
+    await this.invitations.updateMany({ tenantId, userId, consumedAt: null }, { $set: { consumedAt: new Date() } });
     await this.invitations.create({ tenantId: new Types.ObjectId(tenantId), userId: new Types.ObjectId(userId), tokenHash: tokenHash(token), expiresAt });
     return { token, expiresAt };
   }

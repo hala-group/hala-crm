@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormField, form } from '@angular/forms/signals';
-import { createUserSchema } from '@hala/shared';
+import { inviteUserSchema } from '@hala/shared';
 import { RolesStore } from '../roles/roles.store';
 import { UsersStore } from './users.store';
 import { HasPermissionDirective } from '../../shared/has-permission.directive';
@@ -8,6 +8,7 @@ import { PermissionsStore } from '../../core/permissions.store';
 
 @Component({
   selector: 'hala-users',
+  providers: [UsersStore, RolesStore],
   imports: [FormField, HasPermissionDirective],
   template: `
     <section class="users-dashboard">
@@ -46,18 +47,16 @@ import { PermissionsStore } from '../../core/permissions.store';
         </div>
       }
 
-      @if (successMessage()) {
-        <div class="alert-success" role="status">
-          <div class="alert-success-icon">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
-            </svg>
+      @if (permissions.can('users:create') && users.invitation(); as invitation) {
+        <div class="invitation-result" role="status">
+          <div class="invitation-info">
+            <strong class="info-badge">تم إنشاء دعوة آمنة</strong>
+            <p>شارك هذا الرابط مع المستخدم ليختار كلمة مروره بنفسه. تنتهي الدعوة في {{ invitation.expiresAt }}.</p>
           </div>
-          <div class="success-content">
-            <strong>تم إنشاء الحساب وتفعيله بنجاح!</strong>
-            <span>كلمة المرور الافتراضية للحساب هي <code>123456</code>. يمكن للمستخدم تسجيل الدخول فوراً وتغييرها من ملفه الشخصي.</span>
+          <div class="token-box">
+            <code class="token-code" dir="ltr">{{ inviteLink() }}</code>
+            <button type="button" class="btn-copy" (click)="copyInvitation()">نسخ رابط الدعوة</button>
           </div>
-          <button type="button" class="btn-dismiss" (click)="successMessage.set('')" aria-label="إغلاق">✕</button>
         </div>
       }
 
@@ -70,12 +69,12 @@ import { PermissionsStore } from '../../core/permissions.store';
             </svg>
           </div>
           <div>
-            <h2>إضافة مستخدم جديد</h2>
-            <p>أدخل بيانات المستخدم لإنشاء حسابه مباشرة بكلمة مرور افتراضية (123456)</p>
+            <h2>دعوة مستخدم جديد</h2>
+            <p>أدخل بيانات المستخدم. سيعيّن كلمة مروره بنفسه عند قبول الدعوة.</p>
           </div>
         </div>
 
-        <form class="invite-form" (submit)="create($event)">
+        <form class="invite-form" (submit)="invite($event)">
           <div class="form-field">
             <label for="inv-name">الاسم الكامل</label>
             <input id="inv-name" placeholder="مثال: أحمد محمد" [formField]="fields.name" />
@@ -101,7 +100,7 @@ import { PermissionsStore } from '../../core/permissions.store';
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M5 12h14M12 5l7 7-7 7"/>
               </svg>
-              <span>إضافة المستخدم</span>
+              <span>إنشاء دعوة</span>
             </button>
           </div>
         </form>
@@ -860,15 +859,18 @@ export class UsersComponent implements OnInit {
   readonly draft = signal({ name: '', email: '', roleId: '' });
   readonly fields = form(this.draft);
   readonly error = signal('');
-  readonly successMessage = signal('');
 
   readonly totalCount = computed(() => this.users.users().length);
   readonly activeCount = computed(() => this.users.users().filter(u => u.status === 'active').length);
   readonly suspendedCount = computed(() => this.users.users().filter(u => u.status === 'suspended').length);
 
-  readonly assignableRoles = computed(() =>
-    this.roles.roles().filter(r => ['admin', 'agent'].includes(r.name.toLowerCase()))
-  );
+  readonly assignableRoles = computed(() => {
+    const current = this.permissions.me();
+    const allowed = new Set(current?.role.permissions ?? []);
+    return this.roles.roles().filter(role =>
+      (role.key !== 'owner' || current?.role.key === 'owner') && role.permissions.every(permission => allowed.has(permission))
+    );
+  });
 
   readonly ownerRoleId = computed(() =>
     this.roles.roles().find(r => r.name.toLowerCase() === 'owner')?._id
@@ -888,13 +890,15 @@ export class UsersComponent implements OnInit {
       case 'owner': return 'مالك النظام (Owner)';
       case 'admin': return 'مسؤول (Admin)';
       case 'agent': return 'وكيل / موظف (Agent)';
+      case 'supervisor': return 'مشرف (Supervisor)';
+      case 'viewer': return 'مشاهد (Viewer)';
       default: return name;
     }
   }
 
   ngOnInit(): void {
     void this.users.load().catch(() => this.error.set('تعذر تحميل المستخدمين.'));
-    void this.roles.load().catch(() => this.error.set('تعذر تحميل الأدوار.'));
+    if (this.permissions.can('roles:read')) void this.roles.load().catch(() => this.error.set('تعذر تحميل الأدوار.'));
   }
 
   userInitials(name: string): string {
@@ -906,20 +910,33 @@ export class UsersComponent implements OnInit {
     return name.slice(0, 2).toUpperCase();
   }
 
-  async create(event: Event): Promise<void> {
+  inviteLink(): string {
+    const token = this.users.invitation()?.token;
+    return token ? `${globalThis.location?.origin ?? ''}/accept-invite?token=${encodeURIComponent(token)}` : '';
+  }
+
+  async copyInvitation(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.inviteLink());
+      this.error.set('');
+    } catch {
+      this.error.set('تعذر نسخ الرابط. يمكنك نسخه يدويًا من البطاقة.');
+    }
+  }
+
+  async invite(event: Event): Promise<void> {
     event.preventDefault();
-    const parsed = createUserSchema.safeParse(this.draft());
+    const parsed = inviteUserSchema.safeParse(this.draft());
     if (!parsed.success) {
       this.error.set('يرجى التأكد من ملء الاسم، والبريد الإلكتروني، واختيار الدور.');
       return;
     }
     try {
-      await this.users.create(parsed.data);
+      await this.users.invite(parsed.data);
       this.draft.set({ name: '', email: '', roleId: '' });
       this.error.set('');
-      this.successMessage.set('تم إنشاء الحساب بنجاح! كلمة المرور الافتراضية هي 123456');
     } catch {
-      this.error.set('تعذر إضافة المستخدم أو البريد الإلكتروني مسجل مسبقاً.');
+      this.error.set('تعذر إنشاء الدعوة. تحقق من البريد الإلكتروني والدور المختار.');
     }
   }
 
@@ -953,6 +970,8 @@ export class UsersComponent implements OnInit {
   }
 
   async remove(id: string): Promise<void> {
+    const user = this.users.users().find(item => item._id === id);
+    if (!window.confirm(`سيُحذف «${user?.name ?? 'المستخدم'}» نهائيًا ولا يمكن التراجع. يمكنك إيقافه بدلًا من ذلك. هل تريد الحذف؟`)) return;
     try {
       await this.users.remove(id);
       this.error.set('');

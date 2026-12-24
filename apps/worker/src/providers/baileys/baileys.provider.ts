@@ -9,19 +9,51 @@ import { InitialHistorySync } from './initial-history-sync.js';
 import { chatReadStateFromUpdate, contactFromChat } from './chat-contact.js';
 import { downloadHistoryBatch, type HistoryBatch, pageHistory } from './history.js';
 import { downloadBaileysMedia } from './media-downloader.js';
+import { WhatsAppWebVersion } from './web-version.js';
+
+interface UndecryptableMessage { chat: string; direction: 'in' | 'out'; reason: string }
+
+const silentProtocolLogger: NonNullable<Parameters<typeof makeWASocket>[0]['logger']> = {
+  level: 'silent',
+  child: () => silentProtocolLogger,
+  trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}
+};
+
+/** Baileys drops messages with an already used key without an event, so its log call is the only signal. */
+export function protocolLogger(onUndecryptable: (key: WAMessageKey, reason: string) => void): typeof silentProtocolLogger {
+  const logger: typeof silentProtocolLogger = {
+    ...silentProtocolLogger,
+    child: () => logger,
+    error: (details: unknown, text?: string) => {
+      const { key, err } = (details ?? {}) as { key?: WAMessageKey; err?: { message?: string } };
+      if (text === 'failed to decrypt message' && key?.id) onUndecryptable(key, err?.message ?? 'unknown reason');
+    }
+  };
+  return logger;
+}
+
+function normalizeLid(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = /^([0-9]+)(?::[0-9]+)?(?:@lid)?$/.exec(value);
+  return match ? `${match[1]}@lid` : undefined;
+}
 
 export class BaileysProvider implements WhatsAppProvider {
   readonly name = 'baileys';
   readonly capabilities: ReadonlySet<ProviderCapability> = new Set(BAILEYS_CAPABILITIES);
   private readonly sockets = new Map<string, WASocket>();
+  private readonly contactPublishers = new WeakMap<WASocket,
+    (contact: Extract<ProviderEvent, { type: 'wa.contact' }>['contact']) => Promise<void>>();
   private readonly contactSyncs = new WeakSet<WASocket>();
   private readonly historySessions = new WeakMap<WASocket, { signal: AbortSignal; replay(): Promise<void> }>();
   private readonly importingHistory = new WeakSet<WASocket>();
   private readonly initialHistory = new InitialHistorySync();
+  private readonly undecryptable = new Map<string, Map<string, UndecryptableMessage>>();
   private readonly polls = new Map<string, { creatorJid: string; secret: Uint8Array; options: { id: string; text: string }[] }>();
   private readonly messageCache = new Map<string, proto.IMessage>();
   private readonly retryCaches = new Map<string, Map<string, unknown>>();
   private readonly logger = new Logger(BaileysProvider.name);
+  private readonly webVersion = new WhatsAppWebVersion();
   constructor(
     private readonly auth: EncryptedAuthStateStore,
     private readonly connection?: Connection,
@@ -114,7 +146,9 @@ export class BaileysProvider implements WhatsAppProvider {
       this.retryCaches.set(accountId, cache);
     }
     return {
-      get: <T>(key: string): T | undefined => cache.get(key) as T | undefined,
+      // On a first attempt Baileys asks our own phone to resend. WhatsApp rejects that request (400), and the error
+      // skips the retry receipt, so the message is lost. Counting from 1 goes straight to asking the sender.
+      get: <T>(key: string): T | undefined => (cache.get(key) ?? 1) as T | undefined,
       set: <T>(key: string, value: T): void => { cache.set(key, value); },
       del: (key: string): void => { cache.delete(key); },
       flushAll: (): void => { cache.clear(); }
@@ -156,10 +190,13 @@ export class BaileysProvider implements WhatsAppProvider {
       });
       return historyDownloads;
     };
+    const version = await this.webVersion.resolve();
     const socket = makeWASocket({
+      ...(version ? { version } : {}),
+      logger: protocolLogger((key, reason) => this.noteUndecryptable(account, key, reason, socket.user)),
       auth: {
         creds: state.creds,
-        keys: makeCacheableSignalKeyStore(state.keys, undefined)
+        keys: makeCacheableSignalKeyStore(state.keys, silentProtocolLogger)
       },
       browser: Browsers.ubuntu('Hala CRM'),
       printQRInTerminal: false,
@@ -175,6 +212,8 @@ export class BaileysProvider implements WhatsAppProvider {
       }
     });
     this.sockets.set(account.id, socket);
+    this.contactPublishers.set(socket, contact => emit({ type: 'wa.contact', accountId: account.id,
+      tenantId: account.tenantId, contact }));
     this.historySessions.set(socket, { signal, replay: async () => {
       const acceptedIds = (state.creds.processedHistoryMessages ?? []).flatMap(({ key }) => key.id ? [key.id] : []);
       await this.replayAcceptedHistory(account, acceptedIds, signal, queueHistory);
@@ -349,6 +388,49 @@ export class BaileysProvider implements WhatsAppProvider {
       } catch {
         this.logger.warn(`Unable to replay cached WhatsApp history for account ${account.id}`);
       }
+    }
+  }
+
+  /** Collects failed decryptions, then tells redeliveries of stored messages apart from ones the inbox never received. */
+  private noteUndecryptable(account: ProviderAccount, key: WAMessageKey, reason: string, own?: { id?: string; lid?: string }): void {
+    if (!key.id) return;
+    let pending = this.undecryptable.get(account.id);
+    if (!pending) {
+      const batch = pending = new Map<string, UndecryptableMessage>();
+      this.undecryptable.set(account.id, batch);
+      // Give WhatsApp time to resend a readable copy before calling a message lost.
+      setTimeout(() => {
+        this.undecryptable.delete(account.id);
+        void this.reportUndecryptable(account, batch).catch(() => this.logger.warn('Undecryptable message lookup failed'));
+      }, 20_000).unref();
+    }
+    const jid = key.remoteJid ?? '';
+    const chat = jid.endsWith('@g.us') ? 'group' : jid === 'status@broadcast' ? 'status'
+      : jid.endsWith('@newsletter') ? 'newsletter'
+      : [own?.id, own?.lid].some(id => id && areJidsSameUser(id, jid)) ? 'own device' : 'direct';
+    pending.set(key.id, { chat, direction: key.fromMe ? 'out' : 'in', reason });
+  }
+
+  private async reportUndecryptable(account: ProviderAccount, batch: Map<string, UndecryptableMessage>): Promise<void> {
+    const db = this.connection?.db;
+    if (!db) return;
+    const accountId = new Types.ObjectId(account.id);
+    const ids = [...batch.keys()];
+    const [messages, raw] = await Promise.all([
+      db.collection('messages').find({ tenantId: new Types.ObjectId(account.tenantId), accountId, waMessageId: { $in: ids } },
+        { projection: { waMessageId: 1 } }).toArray(),
+      db.collection('wa_raw_messages').find({ accountId, id: { $in: ids } }, { projection: { id: 1 } }).toArray()
+    ]);
+    const stored = new Set(messages.map(row => String(row['waMessageId'])));
+    const readBefore = new Set(raw.map(row => String(row['id'])));
+    if (stored.size) this.logger.log(`Ignored ${stored.size} redelivered WhatsApp messages already stored for account ${account.id}`);
+    for (const [id, { chat, direction, reason }] of batch) {
+      if (stored.has(id)) continue;
+      const detail = `WhatsApp message ${id} (${chat}, ${direction}) for account ${account.id}: ${reason}`;
+      // Own-device traffic is protocol data (key shares, history notices), never a customer message.
+      if (chat === 'own device') this.logger.debug(`Ignored own-device ${detail}`);
+      else if (readBefore.has(id)) this.logger.warn(`Decrypted earlier but missing from the inbox: ${detail}`);
+      else this.logger.warn(`Could not decrypt ${detail}`);
     }
   }
 
@@ -628,8 +710,27 @@ export class BaileysProvider implements WhatsAppProvider {
     }
     const quoted = request.quoted ? { key: this.key(request.quoted), message: { conversation: request.quotedText ?? '' } } as WAMessage : undefined;
     const messageId = request.messageId?.startsWith('3EB0') ? request.messageId : undefined;
-    const destinationJid = request.jid;
-    const sent = await this.socket(account).sendMessage(destinationJid, content, { messageId, quoted });
+    const socket = this.socket(account);
+    let destinationJid = request.jid;
+    if (/^[1-9]\d+@s\.whatsapp\.net$/.test(destinationJid)) {
+      let results: Awaited<ReturnType<WASocket['onWhatsApp']>>;
+      try {
+        results = await socket.onWhatsApp(destinationJid);
+      } catch {
+        throw new Error('RECIPIENT_LOOKUP_FAILED');
+      }
+      if (!results) throw new Error('RECIPIENT_LOOKUP_FAILED');
+      const recipient = results.find(result => result.exists && typeof result.jid === 'string');
+      if (!recipient) throw new Error('RECIPIENT_NOT_REGISTERED');
+      const lid = normalizeLid(recipient.lid);
+      if (lid) {
+        // WhatsApp may require LID addressing for encryption sessions.
+        // Publish the mapping before the outgoing echo reaches the inbox.
+        await this.contactPublishers.get(socket)?.({ id: lid, lid, jid: request.jid });
+      }
+      destinationJid = lid ?? recipient.jid;
+    }
+    const sent = await socket.sendMessage(destinationJid, content, { messageId, quoted });
     if (!sent?.key.id) throw new Error('WA_SEND_NO_ID');
     if (sent.message) {
       this.cacheMessage(account.id, sent.key.id, sent.message);

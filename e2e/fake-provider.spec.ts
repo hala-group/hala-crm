@@ -24,13 +24,12 @@ test('owner creates, connects and sends through FakeProvider in the browser', as
   } });
   expect(sent.ok()).toBeTruthy();
   await page.goto('/login');
-  await page.getByLabel('معرّف الشركة').fill(slug);
   await page.getByLabel('البريد الإلكتروني').fill(email);
   await page.getByLabel('كلمة المرور').fill(password);
   await page.getByRole('button', { name: 'دخول' }).click();
   await page.getByRole('link', { name: 'الأرقام' }).waitFor({ state: 'visible' });
   await page.getByRole('link', { name: 'الأرقام' }).click();
-  await expect(page.getByText(label)).toBeVisible();
+  await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'المحادثات' }).click();
   await expect(page.getByText(body)).toBeVisible({ timeout: 30_000 });
 });

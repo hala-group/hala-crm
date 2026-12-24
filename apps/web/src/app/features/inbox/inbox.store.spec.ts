@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type ConversationView, type MessageView } from '@hala/shared';
 import { InboxStore } from './inbox.store';
 import { MessagesStore } from './messages.store';
+import { PermissionsStore } from '../../core/permissions.store';
 
 const conversation: ConversationView = {
   _id: 'c1',
@@ -36,10 +37,26 @@ const message: MessageView = {
 };
 
 describe('Inbox SignalStores', () => {
+  it('keeps only conversations assigned to the current user in the assigned tab', () => {
+    const injector = createEnvironmentInjector(
+      [PermissionsStore, InboxStore, { provide: HttpClient, useValue: { get: vi.fn() } }], Injector.NULL);
+    injector.get(PermissionsStore).setCurrent({ id: 'u1', tenantId: 't1', name: 'Agent',
+      role: { id: 'r1', name: 'agent', permissions: [] }, accountMemberships: [] } as never);
+    const store = injector.get(InboxStore);
+    store.setFilterTab('assigned_me');
+    store.apply({ ...conversation, assignedUserId: 'u2' });
+    expect(store.items()).toEqual([]);
+    store.apply({ ...conversation, assignedUserId: 'u1' });
+    expect(store.items()).toHaveLength(1);
+    store.apply({ ...conversation, assignedUserId: null });
+    expect(store.items()).toEqual([]);
+    injector.destroy();
+  });
+
   it('loads cursor pages and applies live conversation updates', async () => {
     const http = { get: vi.fn(() => of({ items: [conversation], nextCursor: 'next' })) };
     const injector = createEnvironmentInjector(
-      [InboxStore, { provide: HttpClient, useValue: http }],
+      [PermissionsStore, InboxStore, { provide: HttpClient, useValue: http }],
       Injector.NULL,
     );
     const store = injector.get(InboxStore);
@@ -59,6 +76,19 @@ describe('Inbox SignalStores', () => {
     injector.destroy();
   });
 
+  it('updates the last responder after an outgoing message is accepted', async () => {
+    const http = { get: vi.fn(() => of({ items: [conversation], nextCursor: null })) };
+    const injector = createEnvironmentInjector(
+      [PermissionsStore, InboxStore, { provide: HttpClient, useValue: http }],
+      Injector.NULL,
+    );
+    const store = injector.get(InboxStore);
+    await store.load();
+    store.updateLastResponderName('c1', 'موظف الاختبار');
+    expect(store.items()[0]?.lastResponderName).toBe('موظف الاختبار');
+    injector.destroy();
+  });
+
   it('exposes a recoverable error when loading the inbox fails', async () => {
     const http = {
       get: vi
@@ -67,7 +97,7 @@ describe('Inbox SignalStores', () => {
         .mockReturnValueOnce(of({ items: [conversation], nextCursor: null })),
     };
     const injector = createEnvironmentInjector(
-      [InboxStore, { provide: HttpClient, useValue: http }],
+      [PermissionsStore, InboxStore, { provide: HttpClient, useValue: http }],
       Injector.NULL,
     );
     const store = injector.get(InboxStore);
@@ -96,7 +126,7 @@ describe('Inbox SignalStores', () => {
       get: vi.fn().mockReturnValueOnce(firstPage).mockReturnValueOnce(latestPage),
     };
     const injector = createEnvironmentInjector(
-      [InboxStore, { provide: HttpClient, useValue: http }],
+      [PermissionsStore, InboxStore, { provide: HttpClient, useValue: http }],
       Injector.NULL,
     );
     const store = injector.get(InboxStore);
@@ -131,7 +161,7 @@ describe('Inbox SignalStores', () => {
       post: vi.fn(() => of({ ...conversation, status: 'archived' })),
     };
     const injector = createEnvironmentInjector(
-      [InboxStore, { provide: HttpClient, useValue: http }],
+      [PermissionsStore, InboxStore, { provide: HttpClient, useValue: http }],
       Injector.NULL,
     );
     const store = injector.get(InboxStore);
@@ -164,7 +194,7 @@ describe('Inbox SignalStores', () => {
       get: vi.fn(() => of({ items: [searchResult] })),
     };
     const injector = createEnvironmentInjector(
-      [InboxStore, { provide: HttpClient, useValue: http }],
+      [PermissionsStore, InboxStore, { provide: HttpClient, useValue: http }],
       Injector.NULL,
     );
     const store = injector.get(InboxStore);

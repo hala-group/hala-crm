@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { accessibleBy } from '@casl/mongoose';
 import { type Model, Types } from 'mongoose';
@@ -34,9 +34,9 @@ export class InboxService {
     @InjectModel('User') private readonly users: Model<UserRecord>,
     @InjectModel('Role') private readonly roles: Model<RoleRecord>,
     @InjectModel('AccountMember') private readonly members: Model<AccountMemberRecord>,
-    private readonly bus: RedisBusService,
-    private readonly commands: AccountCommandService,
-    private readonly audit: AuditService
+    @Inject(RedisBusService) private readonly bus: RedisBusService,
+    @Inject(AccountCommandService) private readonly commands: AccountCommandService,
+    @Inject(AuditService) private readonly audit: AuditService
   ) {}
 
   private conversationScope(principal: Principal) { return accessibleBy(principal.ability, 'read').ofType('Conversation'); }
@@ -58,10 +58,13 @@ export class InboxService {
     return { _id: record._id.toString(), tenantId: record.tenantId.toString(), accountId: record.accountId.toString(),
       contactId: record.contactId.toString(), contactName: contactDisplayName(contact ?? {}, identity ?? {}),
       contactWaId: contact?.waId ?? '', contactPhoneE164: contact?.phoneE164,
+      contactOwnerUserId: contact?.ownerUserId?.toString() ?? null, contactOwnerName: contact?.ownerUserName,
+      lastInteractionAt: contact?.lastInteractionAt?.toISOString(),
       contactAbout: record.contactAbout, commonGroups: [],
       profileStatus: record.profileStatus, profileCheckedAt: record.profileCheckedAt?.toISOString(),
       status: record.status, assignedUserId: record.assignedUserId?.toString() ?? null,
       lastMessageAt: record.lastMessageAt.toISOString(), lastCallAt: canReadCall ? record.lastCallAt?.toISOString() : undefined,
+      lastResponderName: record.lastResponderName ?? 'غير محدد',
       lastMessagePreview: record.lastMessagePreview,
       lastMessageType: record.lastMessageType, lastMessageDirection: record.lastMessageDirection,
       lastMessageStatus: record.lastMessageStatus ?? (record.lastMessageDirection === 'out' ? 'delivered' : undefined),
@@ -244,14 +247,54 @@ export class InboxService {
       if (!ability.can('read', subject('Conversation', { tenantId: principal.tenantId,
         accountId: conversation.accountId.toString(), assignedUserId: userId }))) throw new ForbiddenException('Assignee lacks account access');
     }
+    const previousUserId = conversation.assignedUserId?.toString() ?? null;
+    if (previousUserId === userId) return this.conversationView(conversation, principal);
     conversation.assignedUserId = userId ? new Types.ObjectId(userId) : null;
     await conversation.save();
+    await this.audit.record(principal.id, 'conversation.assign', 'Conversation', id, {
+      accountId: conversation.accountId.toString(), ...(userId ? { affectedUserId: userId } : {}),
+      before: { assignedUserId: previousUserId }, after: { assignedUserId: userId }
+    });
     const view = await this.conversationView(conversation, principal);
     await this.bus.publish({ type: 'conversation.updated', tenantId: principal.tenantId,
       accountId: conversation.accountId.toString(), conversation: view });
     if (userId) await this.bus.publish({ type: 'conversation.assigned', tenantId: principal.tenantId,
       accountId: conversation.accountId.toString(), conversationId: id, assignedUserId: userId, eventId: randomUUID() });
     return view;
+  }
+
+  async assignContactOwner(principal: Principal, contactId: string, accountId: string, userId: string | null): Promise<ConversationView> {
+    const conversation = await this.conversations.findOne({ $and: [
+      { contactId, accountId }, accessibleBy(principal.ability, 'read').ofType('Conversation')
+    ] }).lean();
+    if (!conversation) throw new NotFoundException('Contact not found');
+    let ownerName: string | undefined;
+    if (userId) {
+      const user = await this.users.findById(userId).lean();
+      if (!user || user.status !== 'active') throw new BadRequestException('Owner is not active');
+      const role = await this.roles.findById(user.roleId).lean();
+      if (!role) throw new BadRequestException('Owner role missing');
+      const membershipRecords = await this.members.find({ userId: new Types.ObjectId(userId) }).lean();
+      const ownerAbility = defineAbilityFor({ id: userId, tenantId: principal.tenantId },
+        { permissions: role.permissions.filter(isPermission) },
+        membershipRecords.map(member => ({ accountId: member.accountId.toString(), level: member.level })));
+      if (!ownerAbility.can('read', subject('WhatsAppAccount', { tenantId: principal.tenantId, _id: accountId }))) {
+        throw new ForbiddenException('Owner must have access to the selected WhatsApp number');
+      }
+      ownerName = user.name;
+    }
+    const contact = await this.contacts.findOne({ _id: contactId, tenantId: principal.tenantId }).lean();
+    if (!contact) throw new NotFoundException('Contact not found');
+    await this.contacts.updateOne({ _id: contactId, tenantId: principal.tenantId }, userId ? { $set: {
+      ownerUserId: new Types.ObjectId(userId), ownerUserName: ownerName, updatedAt: new Date()
+    } } : { $unset: { ownerUserId: '', ownerUserName: '' }, $set: { updatedAt: new Date() } });
+    await this.audit.record(principal.id, 'contact.owner.assign', 'Contact', contactId, {
+      accountId, previousOwnerUserId: contact.ownerUserId?.toString() ?? null, ownerUserId: userId
+    });
+    const updated = await this.getConversationView(principal, conversation._id.toString());
+    await this.bus.publish({ type: 'conversation.updated', tenantId: principal.tenantId, accountId,
+      conversation: updated });
+    return updated;
   }
 
   async listMessages(principal: Principal, id: string, raw: unknown) {
@@ -280,16 +323,29 @@ export class InboxService {
       'reaction.targetWaMessageId': { $in: targetIds },
       hiddenForUserIds: { $ne: new Types.ObjectId(principal.id) }
     }] }).lean() : [];
-    const items = await Promise.all([...selected, ...reactions].map(record => this.messageView(record)));
+    const names = await this.legacySenderNames(selected);
+    const items = await Promise.all([...selected, ...reactions].map(record => this.messageView(record, names)));
     const last = selected.at(-1);
     return { items, nextCursor: records.length > query.limit && last ? `${last.timestamp.getTime()}_${last._id.toString()}` : null };
   }
 
-  async messageView(record: MessageDoc): Promise<MessageView> {
+  /** Messages sent before names were stored still carry the employee id; resolve those names on read. */
+  private async legacySenderNames(records: MessageDoc[]): Promise<Map<string, string>> {
+    const ids = [...new Set(records.flatMap(record => record.direction === 'out' && record.sentByUserId && !record.sentByUserName
+      ? [record.sentByUserId.toString()] : []))];
+    if (!ids.length) return new Map();
+    const users = await this.users.find({ _id: { $in: ids.map(id => new Types.ObjectId(id)) } }).select('_id name').lean();
+    return new Map(users.map(user => [user._id.toString(), user.name]));
+  }
+
+  async messageView(record: MessageDoc, names?: Map<string, string>): Promise<MessageView> {
     const asset = record.mediaId ? await this.media.findOne({ _id: record.mediaId, tenantId: record.tenantId, accountId: record.accountId }).lean() : null;
     return { _id: record._id.toString(), tenantId: record.tenantId.toString(), accountId: record.accountId.toString(),
       conversationId: record.conversationId.toString(), contactId: record.contactId.toString(), waMessageId: record.waMessageId,
       direction: record.direction, type: record.type, timestamp: record.timestamp.toISOString(), text: record.text,
+      sentByUserId: record.sentByUserId?.toString(),
+      sentByUserName: record.direction === 'out'
+        ? record.sentByUserName ?? names?.get(record.sentByUserId?.toString() ?? '') ?? 'غير محدد' : undefined,
       clientMessageId: record.clientMessageId, failureReason: record.failureReason,
       editedAt: record.editedAt?.toISOString(), revokedAt: record.revokedAt?.toISOString(),
       caption: record.caption, mediaId: record.mediaId?.toString(), mediaStatus: asset?.status,

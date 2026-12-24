@@ -15,7 +15,7 @@ describe('WhatsApp account chat reset', () => {
     const accountId = new Types.ObjectId();
     const actorId = new Types.ObjectId();
     const lifecycle: string[] = [];
-    const account = { _id: accountId, tenantId, desiredState: 'connected',
+    const account = { _id: accountId, tenantId, label: 'Test', desiredState: 'connected',
       save: vi.fn(async () => { lifecycle.push('save-disconnected'); }) };
     const accounts = { findOne: vi.fn(async () => account),
       deleteOne: vi.fn(async () => { lifecycle.push('delete-account'); }),
@@ -59,7 +59,7 @@ describe('WhatsApp account chat reset', () => {
     expect(lifecycle).toContain('delete-calls');
     expect(lifecycle).toContain('delete-history_cursors');
     expect(audit.record).toHaveBeenCalledWith(actorId.toString(), 'account.delete', 'WhatsAppAccount',
-      accountId.toString(), { conversations: 3, messages: 7, media: 1 });
+      accountId.toString(), { before: { label: 'Test', isDisabled: false }, after: null, conversations: 3, messages: 7, media: 1 });
   });
 
   it('stops the linked session and clears credentials before deleting chats, then requests a fresh QR session', async () => {

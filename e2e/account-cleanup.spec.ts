@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+// Keep the production service worker from bypassing Playwright's mocked API.
+test.use({ serviceWorkers: 'block' });
+
 const accountId = '507f1f77bcf86cd799439011';
 async function openAccounts(page: Page, canDelete: boolean) {
   let account: Record<string, unknown> | null = { _id: accountId, tenantId: '507f1f77bcf86cd799439014',

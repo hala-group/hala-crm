@@ -36,4 +36,8 @@ export class AccountAccessService {
     const event: AccessChangedEvent = { type: 'access.changed', tenantId, userId, accountId };
     await this.bus.publish(event);
   }
+
+  async refreshTenant(tenantId: string): Promise<void> {
+    await this.bus.publish({ type: 'access.changed', tenantId, userId: '*', accountId: '' });
+  }
 }

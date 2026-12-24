@@ -5,14 +5,17 @@ import { tenantPlugin } from '../../common/tenant.plugin.js';
 export interface ContactRecord {
   tenantId: Types.ObjectId; waId: string; lid?: string; phoneE164?: string;
   displayName?: string; pushName?: string; avatarUrl?: string; isGroup: boolean;
+  emails?: string[];
   isSelf?: boolean;
-  tags: string[]; customFields: Record<string, unknown>; ownerUserId?: Types.ObjectId; lifecycleStage?: string;
+  tags: string[]; customFields: Record<string, unknown>; ownerUserId?: Types.ObjectId; ownerUserName?: string;
+  lastInteractionAt?: Date; lifecycleStage?: string;
   createdAt: Date; updatedAt: Date;
 }
 export interface ConversationRecord {
   tenantId: Types.ObjectId; accountId: Types.ObjectId; contactId: Types.ObjectId;
   status: 'open' | 'archived'; assignedUserId?: Types.ObjectId | null;
   lastMessageAt: Date; lastMessagePreview: string; lastMessageType: MessageType;
+  lastResponderUserId?: Types.ObjectId; lastResponderName?: string; lastResponderAt?: Date;
   lastCallAt?: Date;
   lastMessageDirection: 'in' | 'out';
   lastMessageStatus?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -36,6 +39,7 @@ export interface MessageRecord {
   editedAt?: Date; revokedAt?: Date; status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
   failureReason?: string; statusHistory: { status: string; at: Date }[];
   sentByUserId?: Types.ObjectId; timestamp: Date;
+  sentByUserName?: string;
   outbound?: OutgoingMessageInput;
   pendingEditText?: string; hiddenForUserIds?: Types.ObjectId[];
   raw?: { messageType?: string; protocolType?: number; stubType?: number };
@@ -58,11 +62,11 @@ export interface ContactAvatarRecord {
 export const contactSchema = new Schema<ContactRecord>({
   tenantId: { type: Schema.Types.ObjectId, required: true, index: true },
   waId: { type: String, required: true }, lid: String, phoneE164: String,
-  displayName: String, pushName: String, avatarUrl: String,
+  displayName: String, pushName: String, avatarUrl: String, emails: { type: [String], default: [] },
   isGroup: { type: Boolean, default: false },
   isSelf: { type: Boolean, default: false },
   tags: { type: [String], default: [] }, customFields: { type: Schema.Types.Mixed, default: {} },
-  ownerUserId: Schema.Types.ObjectId, lifecycleStage: String
+  ownerUserId: Schema.Types.ObjectId, ownerUserName: String, lastInteractionAt: Date, lifecycleStage: String
 }, { collection: 'contacts', timestamps: true });
 contactSchema.index({ tenantId: 1, waId: 1 }, { unique: true });
 contactSchema.index({ tenantId: 1, lid: 1 }, { unique: true, partialFilterExpression: { lid: { $type: 'string' } } });
@@ -76,6 +80,7 @@ export const conversationSchema = new Schema<ConversationRecord>({
   contactId: { type: Schema.Types.ObjectId, required: true },
   status: { type: String, enum: ['open', 'archived'], default: 'open' },
   assignedUserId: Schema.Types.ObjectId, lastMessageAt: { type: Date, required: true },
+  lastResponderUserId: Schema.Types.ObjectId, lastResponderName: String, lastResponderAt: Date,
   lastMessagePreview: { type: String, default: '' }, lastMessageType: { type: String, required: true },
   lastCallAt: Date,
   lastMessageDirection: { type: String, enum: ['in', 'out'], required: true },
@@ -122,6 +127,7 @@ export const messageSchema = new Schema<MessageRecord>({
   failureReason: String,
   statusHistory: [{ status: String, at: Date }],
   sentByUserId: Schema.Types.ObjectId, timestamp: { type: Date, required: true },
+  sentByUserName: String,
   outbound: Schema.Types.Mixed,
   pendingEditText: String, hiddenForUserIds: [Schema.Types.ObjectId],
   raw: { remoteJid: String, messageType: String, protocolType: Number, stubType: Number }

@@ -1,0 +1,36 @@
+# Web app and API in one service: the Northflank Sandbox allows two services.
+FROM node:24-bookworm-slim AS manifests
+WORKDIR /app
+RUN npm install --global pnpm@11.25.0
+ENV CI=1 MONGOMS_DISABLE_POSTINSTALL=1
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/worker/package.json apps/worker/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY packages/shared/package.json packages/shared/package.json
+
+FROM manifests AS build
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm --filter @hala/shared build
+RUN pnpm --filter @hala/api build
+RUN pnpm --filter @hala/web build
+
+FROM manifests AS runtime-deps
+# The husky hook is a dev dependency and would fail a production install.
+RUN npm pkg delete scripts.prepare && pnpm install --frozen-lockfile --prod --filter "@hala/api..."
+
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends nginx-light tini && rm -rf /var/lib/apt/lists/*
+# The free plan gives 512 MB to nginx, Node and media conversion together.
+ENV NODE_ENV=production API_PORT=3000 NODE_OPTIONS=--max-old-space-size=300
+WORKDIR /app
+COPY --from=runtime-deps /app /app
+COPY --from=build /app/packages/shared/dist packages/shared/dist
+COPY --from=build /app/apps/api/dist apps/api/dist
+COPY --from=build /app/apps/web/dist/browser /usr/share/nginx/html
+COPY deploy/northflank/nginx.conf /etc/nginx/nginx.conf
+COPY deploy/northflank/start.sh /start.sh
+EXPOSE 8080
+ENTRYPOINT ["tini", "-g", "--"]
+CMD ["sh", "/start.sh"]

@@ -16,19 +16,12 @@ export const UsersStore = signalStore(
       try { patchState(store, { users: await firstValueFrom(http.get<UserVm[]>('/api/v1/users')), invitation: null }); }
       finally { patchState(store, { loading: false }); }
     },
-    async create(input: { name: string; email: string; roleId: string }): Promise<UserVm> {
+    async invite(input: InviteUserInput): Promise<void> {
       patchState(store, { loading: true });
       try {
-        const user = await firstValueFrom(http.post<UserVm>('/api/v1/users', input));
-        patchState(store, { users: await firstValueFrom(http.get<UserVm[]>('/api/v1/users')), invitation: null });
-        return user;
-      } finally {
-        patchState(store, { loading: false });
-      }
-    },
-    async invite(input: InviteUserInput): Promise<void> {
-      const result = await firstValueFrom(http.post<InvitationResult>('/api/v1/users/invite', input));
-      patchState(store, { invitation: result.invitation, users: await firstValueFrom(http.get<UserVm[]>('/api/v1/users')) });
+        const result = await firstValueFrom(http.post<InvitationResult>('/api/v1/users/invite', input));
+        patchState(store, { invitation: result.invitation, users: await firstValueFrom(http.get<UserVm[]>('/api/v1/users')) });
+      } finally { patchState(store, { loading: false }); }
     },
     async suspend(id: string): Promise<void> {
       await firstValueFrom(http.post(`/api/v1/users/${id}/suspend`, {}));
