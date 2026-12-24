@@ -165,7 +165,9 @@ export class SessionManager {
     const entry = this.running.get(id);
     if (!entry) return;
     this.running.delete(id);
-    entry.deactivate();
+    // Events are accepted only until deactivation, so release held messages first. A lost lease still rejects them.
+    try { await entry.session.drain?.(); }
+    finally { entry.deactivate(); }
     try { await entry.session.close(); }
     finally { await this.leases.release(entry.lease); }
     if (loggedOut) await this.repository.clearAuth(entry.account);

@@ -10,7 +10,7 @@ const make = (message: WAMessage['message'], extras: Partial<WAMessage> = {}): W
 describe('Baileys inbound normalizer', () => {
   it('keeps a group participant separate from the group and resolves their phone identity', () => {
     const result = normalizeBaileysMessage('a', 'b', make({ conversation: 'مرحبا' }, {
-      key: { remoteJid: '12345@g.us', participant: '77777@lid', participantPn: '201001234567@s.whatsapp.net', id: 'group-message' },
+      key: { remoteJid: '12345@g.us', participant: '77777@lid', participantAlt: '201001234567@s.whatsapp.net', id: 'group-message' },
       pushName: 'علي'
     }));
     expect(result).toMatchObject({ waId: '12345@g.us', isGroup: true,
@@ -44,7 +44,7 @@ describe('Baileys inbound normalizer', () => {
   it('preserves outgoing echo, LID and reply metadata', () => {
     const result = normalizeBaileysMessage('a', 'b', make({ extendedTextMessage: {
       text: 'reply', contextInfo: { stanzaId: 'quoted', mentionedJid: ['201002222222@s.whatsapp.net'], isForwarded: true }
-    } }, { key: { remoteJid: '12345@lid', senderPn: '201001234567@s.whatsapp.net', id: 'echo', fromMe: true } }));
+    } }, { key: { remoteJid: '12345@lid', remoteJidAlt: '201001234567@s.whatsapp.net', id: 'echo', fromMe: true } }));
     expect(result).toMatchObject({ direction: 'out', waId: '12345@lid', lid: '12345@lid',
       quotedWaMessageId: 'quoted', forwarded: true });
     expect(result?.phoneE164).toBeUndefined();
@@ -60,7 +60,7 @@ describe('Baileys inbound normalizer', () => {
   it('does not assign the sender name or sender LID to an outgoing recipient', () => {
     const result = normalizeBaileysMessage('a', 'b', make({ conversation: 'outgoing' }, {
       pushName: 'اسم صاحب الحساب', key: { remoteJid: '201001234567@s.whatsapp.net', fromMe: true,
-        senderPn: '201009999999@s.whatsapp.net', senderLid: '999999999999@lid', id: 'out-name' }
+        remoteJidAlt: '999999999999@lid', id: 'out-name' }
     }), '201009999999:4@s.whatsapp.net', '999999999999@lid');
     expect(result?.waId).toBe('201001234567@s.whatsapp.net');
     expect(result?.pushName).toBeUndefined();
@@ -79,7 +79,7 @@ describe('Baileys inbound normalizer', () => {
   it('preserves a real inbound sender name and its PN/LID mapping', () => {
     expect(normalizeBaileysMessage('a', 'b', make({ conversation: 'inbound' }, {
       pushName: 'اسم العميل', key: { id: 'in-name', remoteJid: '777777777777@lid', fromMe: false,
-        senderPn: '201001234567@s.whatsapp.net' }
+        remoteJidAlt: '201001234567@s.whatsapp.net' }
     }))).toMatchObject({ waId: '201001234567@s.whatsapp.net', lid: '777777777777@lid', pushName: 'اسم العميل' });
   });
 
@@ -113,7 +113,7 @@ describe('Baileys inbound normalizer', () => {
 
   it('preserves the original WhatsApp JID needed to request history for LID conversations', () => {
     const result = normalizeBaileysMessage('a', 'b', make({ conversation: 'hello' }, {
-      key: { remoteJid: '12345@lid', senderPn: '201001234567@s.whatsapp.net', id: 'lid-message', fromMe: false }
+      key: { remoteJid: '12345@lid', remoteJidAlt: '201001234567@s.whatsapp.net', id: 'lid-message', fromMe: false }
     }));
     expect(result?.raw?.remoteJid).toBe('12345@lid');
     expect(result?.phoneE164).toBe('+201001234567');

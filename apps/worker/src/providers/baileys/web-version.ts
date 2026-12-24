@@ -8,7 +8,7 @@ export class WhatsAppWebVersion {
   private pending?: Promise<WebVersion | undefined>;
 
   constructor(private readonly fetchVersion: () => ReturnType<typeof fetchLatestWaWebVersion> =
-    () => fetchLatestWaWebVersion({ timeout: 5000 })) {}
+    () => fetchLatestWaWebVersion({ signal: AbortSignal.timeout(5000) })) {}
 
   resolve(): Promise<WebVersion | undefined> {
     if (Date.now() < this.expiresAt) return Promise.resolve(this.cached);

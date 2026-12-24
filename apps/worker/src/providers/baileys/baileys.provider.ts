@@ -1,5 +1,6 @@
 import makeWASocket, { areJidsSameUser, Browsers, BufferJSON, decryptPollVote, DisconnectReason, extractMessageContent, getHistoryMsg, jidNormalizedUser,
-  getKeyAuthor, makeCacheableSignalKeyStore, proto, type AnyMessageContent, type CacheStore, type WASocket, type WAMessage, type WAMessageKey } from '@whiskeysockets/baileys';
+  getKeyAuthor, makeCacheableSignalKeyStore, proto, type AnyMessageContent, type WASocket, type WAMessage, type WAMessageKey } from '@whiskeysockets/baileys';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
 import { type Connection, Types } from 'mongoose';
 import { type ProviderAccount, type ProviderCapability, type ProviderEvent, type ProviderSession, type ProviderMessageKey, type ProviderSendRequest, type HistorySyncTarget, type NormalizedInboundMessage, BAILEYS_CAPABILITIES, type WhatsAppProvider } from '@hala/shared';
@@ -11,6 +12,9 @@ import { downloadHistoryBatch, type HistoryBatch, pageHistory } from './history.
 import { downloadBaileysMedia } from './media-downloader.js';
 import { WhatsAppWebVersion } from './web-version.js';
 
+const EVENT_RELEASE_INTERVAL_MS = 3_000;
+const DRAIN_TIMEOUT_MS = 5_000;
+
 interface UndecryptableMessage { chat: string; direction: 'in' | 'out'; reason: string }
 
 const silentProtocolLogger: NonNullable<Parameters<typeof makeWASocket>[0]['logger']> = {
@@ -19,14 +23,24 @@ const silentProtocolLogger: NonNullable<Parameters<typeof makeWASocket>[0]['logg
   trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}
 };
 
-/** Baileys drops messages with an already used key without an event, so its log call is the only signal. */
-export function protocolLogger(onUndecryptable: (key: WAMessageKey, reason: string) => void): typeof silentProtocolLogger {
+/**
+ * Baileys reports unreadable messages and failed message handling only through its logger.
+ * Other details are dropped because they can hold session material or message content.
+ */
+export function protocolLogger(
+  onUndecryptable: (key: WAMessageKey, reason: string) => void,
+  onError: (text: string, reason: string) => void
+): typeof silentProtocolLogger {
   const logger: typeof silentProtocolLogger = {
     ...silentProtocolLogger,
     child: () => logger,
     error: (details: unknown, text?: string) => {
-      const { key, err } = (details ?? {}) as { key?: WAMessageKey; err?: { message?: string } };
-      if (text === 'failed to decrypt message' && key?.id) onUndecryptable(key, err?.message ?? 'unknown reason');
+      const { key, err, error } = (details ?? {}) as { key?: WAMessageKey; err?: { message?: string }; error?: { message?: string } };
+      const reason = (err?.message ?? error?.message ?? 'unknown reason').slice(0, 200);
+      // A rolled back key transaction rethrows, so its cause is reported by the operation that failed.
+      if (text?.startsWith('transactWith failed')) return;
+      if (text !== 'failed to decrypt message') onError(text ?? 'protocol error', reason);
+      else if (key?.id) onUndecryptable(key, reason);
     }
   };
   return logger;
@@ -50,8 +64,7 @@ export class BaileysProvider implements WhatsAppProvider {
   private readonly initialHistory = new InitialHistorySync();
   private readonly undecryptable = new Map<string, Map<string, UndecryptableMessage>>();
   private readonly polls = new Map<string, { creatorJid: string; secret: Uint8Array; options: { id: string; text: string }[] }>();
-  private readonly messageCache = new Map<string, proto.IMessage>();
-  private readonly retryCaches = new Map<string, Map<string, unknown>>();
+  private readonly messageCache = new Map<string, { message: proto.IMessage; fromMe: boolean }>();
   private readonly logger = new Logger(BaileysProvider.name);
   private readonly webVersion = new WhatsAppWebVersion();
   constructor(
@@ -64,22 +77,22 @@ export class BaileysProvider implements WhatsAppProvider {
     return `${accountId}:${id}`;
   }
 
-  private cacheMessage(accountId: string, id: string, message: proto.IMessage): void {
+  private cacheMessage(accountId: string, id: string, message: proto.IMessage, fromMe: boolean): void {
     const key = this.cacheKey(accountId, id);
     if (this.messageCache.size >= 2000) {
       const oldestKey = this.messageCache.keys().next().value;
       if (oldestKey) this.messageCache.delete(oldestKey);
     }
-    this.messageCache.set(key, message);
+    this.messageCache.set(key, { message, fromMe });
   }
 
-  private async saveRawMessageToDb(accountId: string, id: string, message: proto.IMessage): Promise<void> {
+  private async saveRawMessageToDb(accountId: string, id: string, message: proto.IMessage, fromMe: boolean): Promise<void> {
     if (!this.connection?.db) return;
     try {
       await this.connection.db.collection('wa_raw_messages').updateOne(
         { accountId: new Types.ObjectId(accountId), id },
         {
-          $set: { raw: JSON.stringify(message, BufferJSON.replacer), updatedAt: new Date() },
+          $set: { raw: JSON.stringify(message, BufferJSON.replacer), fromMe, updatedAt: new Date() },
           $setOnInsert: { accountId: new Types.ObjectId(accountId), id, createdAt: new Date() }
         },
         { upsert: true }
@@ -89,9 +102,10 @@ export class BaileysProvider implements WhatsAppProvider {
     }
   }
 
-  async getMessage(accountId: string, id: string): Promise<proto.IMessage | undefined> {
+  /** Baileys resends what this returns under our identity, so a stored message must match the requested direction. */
+  async getMessage(accountId: string, id: string, fromMe: boolean): Promise<proto.IMessage | undefined> {
     const cached = this.messageCache.get(this.cacheKey(accountId, id));
-    if (cached) return cached;
+    if (cached) return cached.fromMe === fromMe ? cached.message : undefined;
 
     if (this.connection?.db) {
       try {
@@ -99,20 +113,22 @@ export class BaileysProvider implements WhatsAppProvider {
           accountId: new Types.ObjectId(accountId),
           id
         });
-        if (doc?.['raw']) {
-          const parsed = JSON.parse(doc['raw'] as string, BufferJSON.reviver) as proto.IMessage;
-          this.cacheMessage(accountId, id, parsed);
-          return parsed;
-        }
-
+        if (typeof doc?.['fromMe'] === 'boolean' && doc['fromMe'] !== fromMe) return undefined;
         const msg = await this.connection.db.collection('messages').findOne({
           accountId: new Types.ObjectId(accountId),
           waMessageId: id
         });
+        if (msg && (msg['direction'] === 'out') !== fromMe) return undefined;
+        // Raw copies saved before the direction was recorded need the inbox record to confirm it.
+        if (doc?.['raw'] && (msg || typeof doc['fromMe'] === 'boolean')) {
+          const parsed = JSON.parse(doc['raw'] as string, BufferJSON.reviver) as proto.IMessage;
+          this.cacheMessage(accountId, id, parsed, fromMe);
+          return parsed;
+        }
         if (msg) {
           if (msg['text']) {
             const textMsg: proto.IMessage = { conversation: msg['text'] as string };
-            this.cacheMessage(accountId, id, textMsg);
+            this.cacheMessage(accountId, id, textMsg, fromMe);
             return textMsg;
           }
           if (msg['type'] === 'reaction' && msg['reaction']) {
@@ -127,7 +143,7 @@ export class BaileysProvider implements WhatsAppProvider {
                 senderTimestampMs: msg['timestamp'] ? new Date(msg['timestamp'] as string).getTime() : undefined
               }
             };
-            this.cacheMessage(accountId, id, reactionMsg);
+            this.cacheMessage(accountId, id, reactionMsg, fromMe);
             return reactionMsg;
           }
         }
@@ -137,22 +153,6 @@ export class BaileysProvider implements WhatsAppProvider {
     }
 
     return undefined;
-  }
-
-  private getRetryCache(accountId: string): CacheStore {
-    let cache = this.retryCaches.get(accountId);
-    if (!cache) {
-      cache = new Map<string, unknown>();
-      this.retryCaches.set(accountId, cache);
-    }
-    return {
-      // On a first attempt Baileys asks our own phone to resend. WhatsApp rejects that request (400), and the error
-      // skips the retry receipt, so the message is lost. Counting from 1 goes straight to asking the sender.
-      get: <T>(key: string): T | undefined => (cache.get(key) ?? 1) as T | undefined,
-      set: <T>(key: string, value: T): void => { cache.set(key, value); },
-      del: (key: string): void => { cache.delete(key); },
-      flushAll: (): void => { cache.clear(); }
-    };
   }
 
   async open(account: ProviderAccount, fencingToken: number, emit: (event: ProviderEvent) => Promise<void>): Promise<ProviderSession> {
@@ -182,7 +182,7 @@ export class BaileysProvider implements WhatsAppProvider {
         await importHistory(history);
       }).catch(error => {
         if (signal.aborted) return;
-        const status = (error as { response?: { status?: number } } | undefined)?.response?.status;
+        const status = (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         const reason = typeof status === 'number' ? `HTTP ${status}`
           : error instanceof Error && ['AbortError', 'CanceledError', 'TimeoutError'].includes(error.name)
             ? 'download timed out' : 'download or decode failed';
@@ -193,18 +193,17 @@ export class BaileysProvider implements WhatsAppProvider {
     const version = await this.webVersion.resolve();
     const socket = makeWASocket({
       ...(version ? { version } : {}),
-      logger: protocolLogger((key, reason) => this.noteUndecryptable(account, key, reason, socket.user)),
+      logger: protocolLogger((key, reason) => this.noteUndecryptable(account, key, reason, socket.user),
+        (text, reason) => this.logger.warn(`WhatsApp protocol error for account ${account.id}: ${text}: ${reason}`)),
       auth: {
         creds: state.creds,
         keys: makeCacheableSignalKeyStore(state.keys, silentProtocolLogger)
       },
       browser: Browsers.ubuntu('Hala CRM'),
-      printQRInTerminal: false,
       syncFullHistory,
-      msgRetryCounterCache: this.getRetryCache(account.id),
       getMessage: async (key: proto.IMessageKey) => {
         if (!key.id) return undefined;
-        return this.getMessage(account.id, key.id);
+        return this.getMessage(account.id, key.id, Boolean(key.fromMe));
       },
       shouldSyncHistoryMessage: message => {
         void queueHistory(message);
@@ -219,11 +218,22 @@ export class BaileysProvider implements WhatsAppProvider {
       await this.replayAcceptedHistory(account, acceptedIds, signal, queueHistory);
       await historyWrites;
     } });
-    const notify = (event: ProviderEvent): void => { void emit(event).catch(() => this.logger.warn('Session event rejected')); };
-    const publishContact = (contact: { id?: string; lid?: string; jid?: string; name?: string; notify?: string }): void => {
-      if (contact.id) notify({ type: 'wa.contact', accountId: account.id, tenantId: account.tenantId,
-        contact: { id: contact.id, lid: contact.lid, jid: contact.jid, name: contact.name, notify: contact.notify } });
+    const deliveries = new Set<Promise<void>>();
+    const track = (work: Promise<void>): void => {
+      deliveries.add(work);
+      void work.finally(() => deliveries.delete(work));
     };
+    const notify = (event: ProviderEvent): void => {
+      track(emit(event).catch(() => this.logger.warn('Session event rejected')));
+    };
+    const publishContact = (contact: { id?: string; lid?: string; phoneNumber?: string; name?: string; notify?: string }): void => {
+      if (contact.id) notify({ type: 'wa.contact', accountId: account.id, tenantId: account.tenantId,
+        contact: { id: contact.id, lid: contact.lid, jid: contact.phoneNumber, name: contact.name, notify: contact.notify } });
+    };
+    // Baileys confirms a message to WhatsApp before releasing it from its memory buffer, and releases the buffer only
+    // when the offline backlog ends. A backlog that never ends would hold messages until a restart loses them.
+    const release = setInterval(() => { if (socket.ev.isBuffering()) socket.ev.flush(); }, EVENT_RELEASE_INTERVAL_MS);
+    release.unref();
     socket.ev.on('creds.update', () => {
       credentialsWrite = credentialsWrite.then(saveCreds).catch(() => this.logger.warn('Credential write rejected'));
     });
@@ -271,8 +281,9 @@ export class BaileysProvider implements WhatsAppProvider {
     socket.ev.on('messages.upsert', update => {
       for (const message of update.messages) {
         if (message.key.id && message.message) {
-          this.cacheMessage(account.id, message.key.id, message.message);
-          void this.saveRawMessageToDb(account.id, message.key.id, message.message);
+          const fromMe = Boolean(message.key.fromMe);
+          this.cacheMessage(account.id, message.key.id, message.message, fromMe);
+          track(this.saveRawMessageToDb(account.id, message.key.id, message.message, fromMe));
         }
       }
       for (const message of update.messages) this.rememberPoll(account.id, message, socket.user?.id);
@@ -305,7 +316,7 @@ export class BaileysProvider implements WhatsAppProvider {
     socket.ev.on('chats.upsert', chats => {
       for (const chat of chats) {
         const contact = contactFromChat(chat);
-        if (contact) publishContact(contact);
+        if (contact) publishContact({ ...contact, phoneNumber: contact.jid });
         const readState = chatReadStateFromUpdate(chat);
         if (readState) {
           notify({ type: 'wa.chat.read_state', accountId: account.id, tenantId: account.tenantId,
@@ -316,7 +327,7 @@ export class BaileysProvider implements WhatsAppProvider {
     socket.ev.on('chats.update', chats => {
       for (const chat of chats) {
         const contact = contactFromChat(chat);
-        if (contact) publishContact(contact);
+        if (contact) publishContact({ ...contact, phoneNumber: contact.jid });
         const readState = chatReadStateFromUpdate(chat);
         if (readState) {
           notify({ type: 'wa.chat.read_state', accountId: account.id, tenantId: account.tenantId,
@@ -324,8 +335,8 @@ export class BaileysProvider implements WhatsAppProvider {
         }
       }
     });
-    socket.ev.on('chats.phoneNumberShare', ({ lid, jid }) => {
-      publishContact({ id: lid, lid, jid });
+    socket.ev.on('lid-mapping.update', ({ lid, pn }) => {
+      publishContact({ id: lid, lid, phoneNumber: pn });
     });
     socket.ev.on('messages.update', updates => {
       for (const item of updates) {
@@ -356,12 +367,16 @@ export class BaileysProvider implements WhatsAppProvider {
           isVideo: Boolean(call.isVideo), status, startedAt: call.date.toISOString() });
       }
     });
-    return { close: async () => {
+    return { drain: async () => {
+      clearInterval(release);
+      socket.ev.flush();
+      await Promise.race([Promise.allSettled(deliveries), delay(DRAIN_TIMEOUT_MS, undefined, { ref: false })]);
+    }, close: async () => {
+      clearInterval(release);
       historySession.abort();
       if (this.sockets.get(account.id) === socket) this.sockets.delete(account.id);
       this.clearPolls(account.id);
-      this.retryCaches.delete(account.id);
-      socket.end(undefined);
+      void socket.end(undefined);
       await Promise.all([credentialsWrite, historyDownloads]);
       await historyWrites;
     } };
@@ -437,7 +452,6 @@ export class BaileysProvider implements WhatsAppProvider {
   async logout(account: ProviderAccount): Promise<void> {
     this.initialHistory.clear(account.id);
     this.clearPolls(account.id);
-    this.retryCaches.delete(account.id);
     await this.sockets.get(account.id)?.logout();
   }
 
@@ -556,8 +570,9 @@ export class BaileysProvider implements WhatsAppProvider {
             const normalized = this.normalizeMessage(accountId, tenantId, message, ownJid, ownLid);
             if (!normalized) continue;
             if (message.message) {
-              this.cacheMessage(accountId, id, message.message);
-              await this.saveRawMessageToDb(accountId, id, message.message);
+              const fromMe = Boolean(message.key.fromMe);
+              this.cacheMessage(accountId, id, message.message, fromMe);
+              await this.saveRawMessageToDb(accountId, id, message.message, fromMe);
             }
             if (await publish({ type: 'wa.message.in', accountId, tenantId, message: { ...normalized, history: true } })) {
               processed++;
@@ -669,7 +684,7 @@ export class BaileysProvider implements WhatsAppProvider {
     const about = status && typeof status === 'object' && 'status' in status && typeof status.status === 'string'
       ? status.status : null;
     const commonGroups = Object.values(groups).filter(group => group.participants.some(participant =>
-      identity.some(jid => [participant.id, participant.jid, participant.lid].some(value =>
+      identity.some(jid => [participant.id, participant.phoneNumber, participant.lid].some(value =>
         value && areJidsSameUser(value, jid))))).map(group => ({ id: group.id, name: group.subject }));
     return { about, commonGroups };
   }
@@ -722,7 +737,7 @@ export class BaileysProvider implements WhatsAppProvider {
       if (!results) throw new Error('RECIPIENT_LOOKUP_FAILED');
       const recipient = results.find(result => result.exists && typeof result.jid === 'string');
       if (!recipient) throw new Error('RECIPIENT_NOT_REGISTERED');
-      const lid = normalizeLid(recipient.lid);
+      const lid = normalizeLid(await socket.signalRepository.lidMapping.getLIDForPN(recipient.jid).catch(() => null));
       if (lid) {
         // WhatsApp may require LID addressing for encryption sessions.
         // Publish the mapping before the outgoing echo reaches the inbox.
@@ -733,8 +748,8 @@ export class BaileysProvider implements WhatsAppProvider {
     const sent = await socket.sendMessage(destinationJid, content, { messageId, quoted });
     if (!sent?.key.id) throw new Error('WA_SEND_NO_ID');
     if (sent.message) {
-      this.cacheMessage(account.id, sent.key.id, sent.message);
-      void this.saveRawMessageToDb(account.id, sent.key.id, sent.message);
+      this.cacheMessage(account.id, sent.key.id, sent.message, true);
+      void this.saveRawMessageToDb(account.id, sent.key.id, sent.message, true);
     }
     return sent.key.id;
   }

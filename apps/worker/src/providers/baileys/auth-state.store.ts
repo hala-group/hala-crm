@@ -6,6 +6,13 @@ import { LeaseService } from '../../session/lease.service.js';
 
 interface StoredAuth { tenantId: Types.ObjectId; accountId: Types.ObjectId; key: string; valueEnc: string; fencingToken: number }
 
+/** Baileys 6 stored LID sessions and sender keys without the "_1" LID marker that Baileys 7 looks up. */
+export function baileys6KeyId(type: string, id: string): string | undefined {
+  const legacy = type === 'session' ? id.replace(/^(\d+)_1\.(\d+)$/, '$1.$2')
+    : type === 'sender-key' ? id.replace(/::(\d+)_1::(\d+)$/, '::$1::$2') : id;
+  return legacy === id ? undefined : legacy;
+}
+
 export class EncryptedAuthStateStore {
   private readonly key: Buffer;
   constructor(private readonly connection: Connection, private readonly leases: LeaseService, keyBase64: string) {
@@ -42,18 +49,15 @@ export class EncryptedAuthStateStore {
         return null;
       }
     };
-    const write = async (key: string, value: unknown): Promise<void> => {
-      await this.leases.assertOwned({ accountId: account.id, workerId: this.leases.workerId, fencingToken });
-      if (value === null || value === undefined) {
-        await collection.deleteOne({ tenantId, accountId, key });
-        return;
-      }
-      await collection.updateOne(
-        { tenantId, accountId, key },
-        { $set: { valueEnc: this.encrypt(value), fencingToken, updatedAt: new Date() }, $setOnInsert: { tenantId, accountId, key, createdAt: new Date() } },
-        { upsert: true }
-      );
-    };
+    const assertOwned = () => this.leases.assertOwned({ accountId: account.id, workerId: this.leases.workerId, fencingToken });
+    const writeOperation = (key: string, value: unknown) => value === null || value === undefined
+      ? { deleteOne: { filter: { tenantId, accountId, key } } }
+      : { updateOne: {
+        filter: { tenantId, accountId, key },
+        update: { $set: { valueEnc: this.encrypt(value), fencingToken, updatedAt: new Date() },
+          $setOnInsert: { tenantId, accountId, key, createdAt: new Date() } },
+        upsert: true
+      } };
     const creds = (await read<AuthenticationState['creds']>('creds')) ?? initAuthCreds();
     const state: AuthenticationState = {
       creds,
@@ -61,23 +65,39 @@ export class EncryptedAuthStateStore {
         get: async <T extends keyof SignalDataTypeMap>(type: T, ids: string[]) => {
           const result: { [id: string]: SignalDataTypeMap[T] } = {};
           await Promise.all(ids.map(async id => {
-            const value = await read<SignalDataTypeMap[T]>(`${type}:${id}`);
+            const legacyId = baileys6KeyId(type, id);
+            const value = await read<SignalDataTypeMap[T]>(`${type}:${id}`)
+              ?? (legacyId ? await read<SignalDataTypeMap[T]>(`${type}:${legacyId}`) : null);
             if (value) result[id] = value;
           }));
           return result;
         },
         set: async (data: SignalDataSet) => {
-          for (const [type, values] of Object.entries(data)) {
-            if (!values) continue;
-            for (const [id, value] of Object.entries(values)) await write(`${type}:${id}`, value);
+          const writes = Object.entries(data).flatMap(([type, values]) =>
+            Object.entries(values ?? {}).flatMap(([id, value]) => {
+              const legacyId = baileys6KeyId(type, id);
+              // Drop the old copy so that a deleted session cannot come back through the fallback above.
+              return [writeOperation(`${type}:${id}`, value), ...(legacyId ? [writeOperation(`${type}:${legacyId}`, null)] : [])];
+            }));
+          if (!writes.length) return;
+          await assertOwned();
+          await collection.bulkWrite(writes);
+        },
+        listIds: async function* (type: keyof SignalDataTypeMap) {
+          const range = { $gte: `${type}:`, $lt: `${type};` };
+          for await (const record of collection.find({ tenantId, accountId, key: range }, { projection: { key: 1 } })) {
+            yield record.key.slice(type.length + 1);
           }
         },
         clear: async () => {
-          await this.leases.assertOwned({ accountId: account.id, workerId: this.leases.workerId, fencingToken });
+          await assertOwned();
           await collection.deleteMany({ tenantId, accountId });
         }
       }
     };
-    return { state, saveCreds: () => write('creds', state.creds) };
+    return { state, saveCreds: async () => {
+      await assertOwned();
+      await collection.bulkWrite([writeOperation('creds', state.creds)]);
+    } };
   }
 }

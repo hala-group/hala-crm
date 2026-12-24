@@ -30,6 +30,31 @@ describe('encrypted Baileys auth state', () => {
   }, 180_000);
   afterAll(async () => { await disconnect(); await mongo?.stop(); });
 
+  it('reads keys saved by Baileys 6 under their old names and moves them on the next write', async () => {
+    const account = { id: new Types.ObjectId().toString(), tenantId: new Types.ObjectId().toString() };
+    const leases = new LeaseService(new MemoryLeases(), 'worker', 30_000);
+    const lease = await leases.acquire(account.id);
+    const { state: { keys } } = await new EncryptedAuthStateStore(connection, leases, randomBytes(32).toString('base64')).load(account, lease!.fencingToken);
+    const stored = async () => (await connection.collection('wa_auth_states').find({ accountId: new Types.ObjectId(account.id) }).toArray())
+      .map(record => record['key'] as string).sort();
+    const bytes = (value: string) => Buffer.from(value);
+    await keys.set({ session: { '777.52': bytes('lid session'), '201.0': bytes('phone session') },
+      'sender-key': { '1@g.us::777::52': bytes('group key') } });
+    expect(await keys.get('session', ['777_1.52'])).toEqual({ '777_1.52': bytes('lid session') });
+    expect(await keys.get('sender-key', ['1@g.us::777_1::52'])).toEqual({ '1@g.us::777_1::52': bytes('group key') });
+
+    await keys.set({ session: { '777_1.52': bytes('updated') } });
+    expect(await keys.get('session', ['777_1.52'])).toEqual({ '777_1.52': bytes('updated') });
+    expect(await stored()).toEqual(['sender-key:1@g.us::777::52', 'session:201.0', 'session:777_1.52']);
+    const ids: string[] = [];
+    for await (const id of keys.listIds!('session')) ids.push(id);
+    expect(ids.sort()).toEqual(['201.0', '777_1.52']);
+
+    await keys.set({ session: { '777_1.52': null }, 'sender-key': { '1@g.us::777_1::52': null } });
+    expect(await keys.get('session', ['777_1.52'])).toEqual({});
+    expect(await stored()).toEqual(['session:201.0']);
+  });
+
   it('encrypts credentials and rejects stale fencing tokens after failover', async () => {
     const backend = new MemoryLeases();
     const key = randomBytes(32).toString('base64');

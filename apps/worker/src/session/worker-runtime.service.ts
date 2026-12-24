@@ -198,12 +198,13 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     this.shutdown.abort();
     await this.commandWorker?.close();
     await this.avatarWorker?.close();
+    // Sessions hand over their last messages while closing, so the queues must still be open.
+    await this.manager?.stop();
     await this.inboundWorker?.close();
     await this.historyMediaWorker?.close();
     await this.callWorker?.close();
     await this.callQueue?.close();
     await this.inboundQueue?.close();
-    await this.manager?.stop();
     await this.historyMediaQueue?.close();
     this.eventSubscriber?.disconnect();
     this.redis?.disconnect();

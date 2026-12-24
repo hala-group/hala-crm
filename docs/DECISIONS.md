@@ -346,6 +346,11 @@
 
 ### WhatsApp delivery fixes (2026-12-24)
 
-- The first retry for an unreadable message goes straight to its sender. Baileys 6.7.24 first asks our own phone to resend; WhatsApp answered 400 and the retry receipt was never sent. The retry counter cache therefore starts at 1. Recheck this when upgrading Baileys.
+- Baileys moves from 6.7.24 to 7.3.0, the latest stable release on 2026-12-24. Version 6.7.24 sent the receipt for messages typed on the linked phone in LID chats to the contact instead of the phone, so WhatsApp kept redelivering messages whose keys were already used. It could also lose keys written while another key transaction was being saved. Version 7.3.0 fixes both and handles retries itself, so the custom retry counter was removed.
+- Baileys confirms a message to WhatsApp before releasing it from its memory buffer, and releases the buffer when the offline backlog ends. The provider now releases it every 3 seconds, and hands over held messages before a session closes. The worker closes sessions before its queues. A process killed without a shutdown signal can still lose up to about 3 seconds of messages.
+- Baileys 6 saved LID sessions and sender keys without the `_1` marker that Baileys 7 looks up. The encrypted key store reads the old names and moves each key on its next write, so linked numbers do not need pairing again. Going back to Baileys 6 after this is not supported without pairing again.
+- Key updates that belong together are written to MongoDB in one bulk operation instead of one request per key.
+- Raw messages record their direction. Baileys resends what `getMessage` returns under our identity, so a received message is never returned for a resend.
+- Baileys errors other than failed decryption are logged with their description and reason only, never with message content.
 - Unreadable messages are logged with their chat type and reason, after 20 seconds, and only when the message is not already stored.
 - Starting a chat from a phone number reuses the contact WhatsApp knows by LID, so replies and first outreach share one conversation. Existing duplicate contacts are not merged.

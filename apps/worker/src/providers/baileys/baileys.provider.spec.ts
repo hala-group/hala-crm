@@ -15,6 +15,8 @@ vi.mock('@whiskeysockets/baileys', async importOriginal => ({
   downloadContentFromMessage: vi.fn()
 }));
 
+const lidMapping = (lid: string | null) => ({ lidMapping: { getLIDForPN: vi.fn().mockResolvedValue(lid) } });
+
 it('persists a decoded history event while the raw download is still open', async () => {
   const account = { id: new Types.ObjectId().toString(), tenantId: new Types.ObjectId().toString() };
   const auth = { load: vi.fn().mockResolvedValue({ state: { creds: initAuthCreds(), keys: { get: vi.fn(), set: vi.fn() } },
@@ -168,7 +170,7 @@ describe('BaileysProvider recipient lookup', () => {
     const onWhatsApp = vi.fn().mockResolvedValue([{ jid: '201234567891@s.whatsapp.net', exists: true }]);
     const provider = new BaileysProvider({} as EncryptedAuthStateStore);
     (provider as unknown as { sockets: Map<string, WASocket> }).sockets.set(account.id,
-      { sendMessage, onWhatsApp } as unknown as WASocket);
+      { sendMessage, onWhatsApp, signalRepository: lidMapping(null) } as unknown as WASocket);
     await expect(provider.send(account, request)).resolves.toBe('3EB0TEST');
     expect(onWhatsApp).toHaveBeenCalledWith(request.jid);
     expect(sendMessage).toHaveBeenCalledWith('201234567891@s.whatsapp.net', expect.any(Object), expect.any(Object));
@@ -177,9 +179,8 @@ describe('BaileysProvider recipient lookup', () => {
   it.each(['98765432101234', '98765432101234@lid', '98765432101234:2@lid'])(
     'uses the WhatsApp LID and publishes its phone mapping for %s', async lid => {
       const sendMessage = vi.fn().mockResolvedValue({ key: { id: '3EB0TEST' } });
-      const socket = { sendMessage, onWhatsApp: vi.fn().mockResolvedValue([
-        { jid: request.jid, exists: true, lid }
-      ]) } as unknown as WASocket;
+      const socket = { sendMessage, onWhatsApp: vi.fn().mockResolvedValue([{ jid: request.jid, exists: true }]),
+        signalRepository: lidMapping(lid) } as unknown as WASocket;
       const provider = new BaileysProvider({} as EncryptedAuthStateStore);
       const publish = vi.fn().mockResolvedValue(undefined);
       const internals = provider as unknown as {
@@ -215,7 +216,8 @@ describe('BaileysProvider voice messages', () => {
     const sendMessage = vi.fn(async (..._args: unknown[]) => ({ key: { id: 'wa-voice-id' } }));
     const provider = new BaileysProvider({} as EncryptedAuthStateStore);
     const socket = { sendMessage: sendMessage as unknown as WASocket['sendMessage'],
-      onWhatsApp: vi.fn().mockResolvedValue([{ jid: '201234567890@s.whatsapp.net', exists: true }]) } as unknown as WASocket;
+      onWhatsApp: vi.fn().mockResolvedValue([{ jid: '201234567890@s.whatsapp.net', exists: true }]),
+      signalRepository: lidMapping(null) } as unknown as WASocket;
     (provider as unknown as { sockets: Map<string, WASocket> }).sockets.set(accountId, socket);
     const request: ProviderSendRequest = { jid: '201234567890@s.whatsapp.net', input, messageId: 'local-voice-id',
       media: Buffer.from('OggS'), mimeType: 'audio/ogg' };
@@ -237,7 +239,8 @@ describe('BaileysProvider voice messages', () => {
     const sendMessage = vi.fn(async () => ({ key: { id: '3EB0VOICE1234' }, message: fakeMessage }));
     const provider = new BaileysProvider({} as EncryptedAuthStateStore);
     const socket = { sendMessage: sendMessage as unknown as WASocket['sendMessage'],
-      onWhatsApp: vi.fn().mockResolvedValue([{ jid: '201234567890@s.whatsapp.net', exists: true }]) } as unknown as WASocket;
+      onWhatsApp: vi.fn().mockResolvedValue([{ jid: '201234567890@s.whatsapp.net', exists: true }]),
+      signalRepository: lidMapping(null) } as unknown as WASocket;
     (provider as unknown as { sockets: Map<string, WASocket> }).sockets.set(accountId, socket);
 
     const request: ProviderSendRequest = { jid: '201234567890@s.whatsapp.net', input, messageId: '3EB0VOICE1234',
@@ -246,10 +249,12 @@ describe('BaileysProvider voice messages', () => {
     const sentId = await provider.send({ id: accountId, tenantId }, request);
     expect(sentId).toBe('3EB0VOICE1234');
 
-    const retrieved = await provider.getMessage(accountId, '3EB0VOICE1234');
+    const retrieved = await provider.getMessage(accountId, '3EB0VOICE1234', true);
     expect(retrieved).toEqual(fakeMessage);
 
-    const missing = await provider.getMessage(accountId, 'non-existent');
+    expect(await provider.getMessage(accountId, '3EB0VOICE1234', false)).toBeUndefined();
+
+    const missing = await provider.getMessage(accountId, 'non-existent', true);
     expect(missing).toBeUndefined();
   });
 });

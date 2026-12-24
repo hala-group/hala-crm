@@ -17,7 +17,7 @@
     "@nestjs/event-emitter": "12.0.3",
     "@nestjs/observe": "0.3.24",
     "@nestjs/schedule": "12.0.4",
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "7.3.0",
     "audio-decode": "^2.2.2",
     "bullmq": "6.7.1",
     "dotenv": "latest",

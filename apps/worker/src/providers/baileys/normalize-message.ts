@@ -61,10 +61,13 @@ export function normalizeBaileysMessage(accountId: string, tenantId: string, mes
   const isGroup = remoteJid.endsWith('@g.us');
   const isLid = remoteJid.endsWith('@lid');
   const isSelf = !isGroup && [ownJid, ownLid].some(id => Boolean(id && jidNormalizedUser(remoteJid) === jidNormalizedUser(id)));
-  // senderPn identifies the sender; on outgoing messages that is our own number.
-  const pnJid = !isGroup && isLid && !message.key.fromMe ? message.key.senderPn : undefined;
+  // The alternate address identifies the sender; on outgoing messages that is our own number.
+  const senderAlt = !isGroup && !message.key.fromMe ? message.key.remoteJidAlt : undefined;
+  const pnJid = isLid && senderAlt?.endsWith('@s.whatsapp.net') ? jidNormalizedUser(senderAlt) : undefined;
   const waId = pnJid || remoteJid;
-  const lid = !isGroup ? (isLid ? remoteJid : !message.key.fromMe ? message.key.senderLid : undefined) : undefined;
+  const lid = !isGroup ? (isLid ? remoteJid : senderAlt?.endsWith('@lid') ? jidNormalizedUser(senderAlt) : undefined) : undefined;
+  const participant = !isGroup ? undefined
+    : [message.key.participantAlt, message.key.participant].find(id => id?.endsWith('@s.whatsapp.net')) ?? message.key.participant;
   const content = extractMessageContent(message.message) ?? message.message ?? {};
   const messageType = getContentType(content);
   if (messageType === 'placeholderMessage') return null;
@@ -74,8 +77,7 @@ export function normalizeBaileysMessage(accountId: string, tenantId: string, mes
     phoneE164: phoneFromJid(pnJid || remoteJid),
     pushName: !message.key.fromMe && !isSelf && !isGroup ? message.pushName ?? undefined : undefined,
     isGroup,
-    ...(isGroup && message.key.participant ? { sender: { waId: message.key.participantPn || message.key.participant,
-      name: message.pushName ?? undefined, phoneE164: phoneFromJid(message.key.participantPn || message.key.participant) } } : {}),
+    ...(participant ? { sender: { waId: participant, name: message.pushName ?? undefined, phoneE164: phoneFromJid(participant) } } : {}),
     isSelf: isSelf || undefined,
     direction: message.key.fromMe ? 'out' : 'in', type: 'unknown',
     timestamp: new Date((seconds > 0 ? seconds : Date.now() / 1000) * 1000),

@@ -96,7 +96,7 @@ async function fetchOlderHistoryPage(
     }
     const aliases = historyChatJids(page, target);
     if (page.peerDataRequestSessionId === requestId ||
-      (!page.peerDataRequestSessionId && (page.chats.some(chat => aliases.has(jidNormalizedUser(chat.id))) ||
+      (!page.peerDataRequestSessionId && (page.chats.some(chat => aliases.has(jidNormalizedUser(chat.id ?? undefined))) ||
         page.messages.some(message => message?.key?.remoteJid && jidNormalizedUser(message.key.remoteJid) === jid)))) {
       resolvePage(page);
     }

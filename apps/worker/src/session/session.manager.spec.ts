@@ -65,6 +65,25 @@ describe('distributed WhatsApp sessions', () => {
     expect(provider.live.has(account.id)).toBe(true);
     await manager.stop();
   });
+  it('publishes messages a provider hands over while its session closes', async () => {
+    const account: SessionAccount = { id: 'drain-account', tenantId: 'tenant-1', provider: 'baileys', desiredState: 'connected' };
+    const repository: SessionRepository = { desiredAccounts: async () => [account], get: async () => account,
+      update: async () => {}, clearAuth: async () => {} };
+    const scope = { accountId: account.id, tenantId: account.tenantId };
+    const published: string[] = [];
+    class HoldingProvider extends FakeProvider {
+      override async open(target: ProviderAccount, fence: number, emit: (event: ProviderEvent) => Promise<void>): Promise<ProviderSession> {
+        const session = await super.open(target, fence, emit);
+        const release = (id: string) => emit({ type: 'wa.contact', ...scope, contact: { id } });
+        return { drain: () => release('held'), close: async () => { await release('too-late'); await session.close(); } };
+      }
+    }
+    const manager = new SessionManager(new LeaseService(new MemoryLeaseBackend(), 'drain-worker', 30_000), repository, new HoldingProvider(),
+      { publish: async event => { if (event.type === 'wa.contact') published.push(event.contact.id); } }, 10);
+    await manager.tick();
+    await manager.stop();
+    expect(published).toEqual(['held']);
+  });
   it('spreads 200 live sessions over four FakeProvider workers without duplicate ownership', async () => {
     const accounts: SessionAccount[] = Array.from({ length: 200 }, (_, index) => ({
       id: `load-${index}`, tenantId: `tenant-${index % 4}`, provider: 'baileys', desiredState: 'connected'

@@ -40,7 +40,11 @@ export interface ProviderCallEvent {
   status: 'ringing' | 'missed' | 'rejected' | 'accepted' | 'ended'; startedAt: string;
 }
 export type SessionStatusEvent = Extract<ProviderEvent, { type: 'wa.qr' | 'wa.connection' }>;
-export interface ProviderSession { close(): Promise<void> }
+export interface ProviderSession {
+  close(): Promise<void>;
+  /** Delivers events the provider still holds in memory. Called while the session still owns its lease. */
+  drain?(): Promise<void>;
+}
 export interface ProviderMessageKey { jid: string; id: string; fromMe: boolean; participant?: string }
 export interface ProviderSendRequest {
   jid: string; input: OutgoingMessageInput; messageId: string; media?: Uint8Array;
