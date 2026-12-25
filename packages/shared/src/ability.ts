@@ -36,6 +36,7 @@ const accountActions: Partial<Record<Permission, [string, string, AccountLevel]>
   'companies:import': ['import', 'Company', 'view'],
   'companies:assign': ['assign', 'Company', 'view'],
   'companies:update': ['update', 'Company', 'view'],
+  'companies:delete': ['delete', 'Company', 'manage'],
   'reports:read': ['read', 'Report', 'view'],
   'reports:export': ['export', 'Report', 'view']
 };

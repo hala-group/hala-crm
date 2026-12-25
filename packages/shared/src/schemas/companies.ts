@@ -30,6 +30,13 @@ export const companyAssignSchema = z.object({
   ownerUserIds: z.array(objectIdSchema).max(50)
 }).strict().refine(input => Boolean(input.companyIds) !== Boolean(input.filter), { message: 'Provide companyIds or filter' })
   .refine(input => new Set(input.ownerUserIds).size === input.ownerUserIds.length, { message: 'Duplicate assignee' });
+export const companyDeleteSchema = z.object({
+  accountId: objectIdSchema,
+  companyIds: z.array(objectIdSchema).min(1).max(500).optional(),
+  filter: z.object(companyFilterFields).strict().optional(),
+  /** The number the user confirmed; a different match count stops the deletion. */
+  expectedCount: z.number().int().min(1)
+}).strict().refine(input => Boolean(input.companyIds) !== Boolean(input.filter), { message: 'Provide companyIds or filter' });
 export const companyAssigneesQuerySchema = z.object({ accountId: objectIdSchema }).strict();
 export const companyImportPreviewSchema = z.object({
   accountId: objectIdSchema,

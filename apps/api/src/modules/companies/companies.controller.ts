@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Inject, Param, Post, Query, Req, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { companyAssignSchema, companyAssigneesQuerySchema, companyImportCommitSchema, companyImportMultipartSchema,
+import { companyAssignSchema, companyAssigneesQuerySchema, companyDeleteSchema, companyImportCommitSchema, companyImportMultipartSchema,
   companyImportPreviewSchema, companyListQuerySchema, idParamsSchema, type CompanyImportCommitInput } from '@hala/shared';
 import { CheckPolicy } from '../../common/check-policy.decorator.js';
 import { type AuthenticatedRequest } from '../../common/auth.types.js';
@@ -38,6 +38,15 @@ export class CompaniesController {
     companyIds: { type: 'array', items: { type: 'string' } }, filter: { type: 'object' }, ownerUserIds: { type: 'array', items: { type: 'string' } } } } })
   assign(@Req() request: AuthenticatedRequest, @Body({ schema: companyAssignSchema }) body: unknown) {
     return this.companies.assign(request.principal, body);
+  }
+
+  @Post('delete')
+  @CheckPolicy('companies:delete')
+  @ApiOperation({ summary: 'Permanently delete selected or filtered companies on one WhatsApp number' })
+  @ApiBody({ schema: { type: 'object', required: ['accountId', 'expectedCount'], properties: { accountId: { type: 'string' },
+    companyIds: { type: 'array', items: { type: 'string' } }, filter: { type: 'object' }, expectedCount: { type: 'integer', minimum: 1 } } } })
+  remove(@Req() request: AuthenticatedRequest, @Body({ schema: companyDeleteSchema }) body: unknown) {
+    return this.companies.remove(request.principal, body);
   }
 
   @Get('assignees')

@@ -25,7 +25,7 @@ const actionLabels: Record<string, string> = {
   'conversation.assign': 'إسناد محادثة', 'conversations:archive': 'أرشفة محادثة', 'contacts:update': 'تعديل وسوم جهة اتصال',
   'contact.owner.assign': 'تعيين مسؤول عميل', 'contact.company.link': 'نقل بيانات شركة إلى جهة اتصال',
   'company.assign': 'إسناد شركات', 'company.unassign': 'إلغاء إسناد شركات', 'company.import.start': 'بدء استيراد شركات',
-  'company.import.adjust': 'تعديل دفعة استيراد', 'company.import.commit': 'اعتماد استيراد شركات',
+  'company.import.adjust': 'تعديل دفعة استيراد', 'company.import.commit': 'اعتماد استيراد شركات', 'company.delete': 'حذف شركات',
   'followup.create': 'إنشاء متابعة', 'followup.update': 'تعديل متابعة', 'followup.close': 'إغلاق متابعة',
   'report.export': 'تصدير تقرير', 'report.settings.update': 'تعديل ساعات العمل',
   'call.handling.claim': 'إقرار بمكالمة', 'call.handling.review': 'مراجعة إقرار مكالمة',

@@ -27,9 +27,15 @@ async function bootstrap(): Promise<void> {
   const document = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('Hala CRM API').setVersion('0.1.0').addBearerAuth().build());
   SwaggerModule.setup('docs', app, document);
 
+  const { getModelToken } = await import('@nestjs/mongoose');
+  const { bootstrapTenant, completeFullAccessRoles } = await import('./modules/tenants/bootstrap-tenant.js');
+  try {
+    const updated = await completeFullAccessRoles(app.get(getModelToken('Role')));
+    if (updated) app.get(Logger).log(`Added new permissions to ${updated} owner and admin roles`);
+  } catch (err) {
+    app.get(Logger).error(`Role update failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
   if (process.env.BOOTSTRAP_TENANT_SLUG && process.env.BOOTSTRAP_OWNER_EMAIL && process.env.BOOTSTRAP_OWNER_PASSWORD) {
-    const { getModelToken } = await import('@nestjs/mongoose');
-    const { bootstrapTenant } = await import('./modules/tenants/bootstrap-tenant.js');
     try {
       await bootstrapTenant(
         {

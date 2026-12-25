@@ -33,6 +33,10 @@ export const CompaniesStore = signalStore(
       if (requestId === latestList) patchState(store, { companies: result.items, total: result.total, page: result.page,
         pageSize: result.pageSize, countries: result.countries });
     };
+    const activeFilter = () => {
+      const { q, country, owner } = store.filters();
+      return { ...(q ? { q } : {}), ...(country ? { country } : {}), ...(owner ? { owner } : {}) };
+    };
     return {
     async loadCapabilities(): Promise<void> {
       const capabilities = await firstValueFrom(http.get<CompanyCapabilities>('/api/v1/companies/capabilities'));
@@ -52,16 +56,31 @@ export const CompaniesStore = signalStore(
     },
     async assign(companyIds: string[] | null, ownerUserIds: string[]): Promise<number | null> {
       patchState(store, { loading: true, error: null });
-      const { q, country, owner } = store.filters();
       try {
         const result = await firstValueFrom(http.post<{ assigned: number }>('/api/v1/companies/assign', {
-          accountId: store.accountId(), ownerUserIds, ...(companyIds ? { companyIds } : { filter: {
-            ...(q ? { q } : {}), ...(country ? { country } : {}), ...(owner ? { owner } : {}) } })
+          accountId: store.accountId(), ownerUserIds, ...(companyIds ? { companyIds } : { filter: activeFilter() })
         }));
         await loadList();
         return result.assigned;
       } catch { patchState(store, { error: 'تعذر الإسناد. تأكد أن الموظف نشط وله وصول إلى رقم واتساب المحدد.' }); return null; }
       finally { patchState(store, { loading: false }); }
+    },
+    async remove(companyIds: string[] | null, expectedCount: number): Promise<number | null> {
+      patchState(store, { loading: true, error: null });
+      let deleted: number | null = null;
+      try {
+        deleted = (await firstValueFrom(http.post<{ deleted: number }>('/api/v1/companies/delete', {
+          accountId: store.accountId(), expectedCount, ...(companyIds ? { companyIds } : { filter: activeFilter() })
+        }))).deleted;
+      } catch (error) {
+        const status = error instanceof ApiError ? error.status : 0;
+        patchState(store, { error: status === 409 ? 'تغيّرت قائمة الشركات، ولم يُحذف شيء. راجع القائمة ثم حدد من جديد.'
+          : status === 403 ? 'ليس لديك صلاحية حذف الشركات على هذا الرقم.' : 'تعذر تأكيد الحذف. راجع القائمة ثم أعد المحاولة.' });
+      }
+      try { await loadList(); }
+      catch { patchState(store, { error: store.error() ?? 'حُذفت الشركات، لكن تعذر تحديث القائمة. اضغط تحديث.' }); }
+      finally { patchState(store, { loading: false }); }
+      return deleted;
     },
     async loadAssignees(accountId: string): Promise<void> {
       const params = new HttpParams().set('accountId', accountId);

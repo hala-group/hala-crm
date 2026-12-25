@@ -4,7 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { accessibleBy } from '@casl/mongoose';
 import { createHash } from 'node:crypto';
 import { type HydratedDocument, type Model, Types } from 'mongoose';
-import { COMPANY_PAGE_SIZE, companyAssignSchema, companyImportCommitSchema, companyImportMappingSchema, companyListQuerySchema,
+import { COMPANY_PAGE_SIZE, companyAssignSchema, companyDeleteSchema, companyImportCommitSchema, companyImportMappingSchema, companyListQuerySchema,
   type CompanyAssigneeView, type CompanyListQuery, type CompanyListView,
   type CompanyImportCandidateView, type CompanyImportCommitInput, type CompanyImportPreviewView,
   type CompanyImportRowView, type CompanyView, defineAbilityFor, isFeatureEnabled, isPermission, subject, type FeatureFlags } from '@hala/shared';
@@ -31,7 +31,7 @@ const displayField: Record<string, string> = {
 };
 
 function normalizedText(value: string): string { return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en'); }
-const MAX_BULK_ASSIGN = 5000;
+const MAX_BULK = 5000;
 function emailIsValid(value: string): boolean { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); }
 function valueAt(cells: string[], index: number | undefined): string | undefined {
   if (index === undefined) return undefined;
@@ -86,7 +86,7 @@ export class CompaniesService {
     if (!this.featureEnabled(principal)) throw new NotFoundException('ميزة الشركات غير مفعلة لهذا المستخدم');
   }
 
-  private async assertAccount(principal: CompanyPrincipal, accountId: string, action: 'read' | 'import' | 'assign' | 'update'): Promise<void> {
+  private async assertAccount(principal: CompanyPrincipal, accountId: string, action: 'read' | 'import' | 'assign' | 'update' | 'delete'): Promise<void> {
     const companySubject = { tenantId: principal.tenantId, accountId,
       ...(action === 'read' ? { ownerUserId: principal.id } : {}) };
     if (!principal.ability.can(action, subject('Company', companySubject))) {
@@ -139,8 +139,8 @@ export class CompaniesService {
     const selection = input.companyIds ? { _id: { $in: input.companyIds.map(id => new Types.ObjectId(id)) } }
       : this.listFilter(principal, input.filter ?? {});
     const rows = await this.companies.find({ $and: [...scope, selection] }).select('_id country').sort({ updatedAt: -1, _id: -1 })
-      .limit(MAX_BULK_ASSIGN + 1).lean();
-    if (rows.length > MAX_BULK_ASSIGN) throw new BadRequestException(`الحد الأقصى ${MAX_BULK_ASSIGN} شركة في العملية الواحدة؛ ضيّق نطاق التصفية`);
+      .limit(MAX_BULK + 1).lean();
+    if (rows.length > MAX_BULK) throw new BadRequestException(`الحد الأقصى ${MAX_BULK} شركة في العملية الواحدة؛ ضيّق نطاق التصفية`);
     if (!rows.length || (input.companyIds && rows.length !== input.companyIds.length)) {
       throw new NotFoundException('بعض الشركات المحددة غير موجودة أو غير متاحة');
     }
@@ -158,6 +158,26 @@ export class CompaniesService {
       countries: [...new Set(rows.map(row => row.country))].slice(0, 50)
     });
     return { assigned: rows.length };
+  }
+
+  /** Removes directory records only; contacts and conversations are separate and stay. */
+  async remove(principal: CompanyPrincipal, raw: unknown): Promise<{ deleted: number }> {
+    this.requireFeature(principal);
+    const input = companyDeleteSchema.parse(raw);
+    await this.assertAccount(principal, input.accountId, 'read');
+    await this.assertAccount(principal, input.accountId, 'delete');
+    const scope = [accessibleBy(principal.ability, 'read').ofType('Company'), accessibleBy(principal.ability, 'delete').ofType('Company'),
+      { accountId: new Types.ObjectId(input.accountId) }];
+    const selection = input.companyIds ? { _id: { $in: input.companyIds.map(id => new Types.ObjectId(id)) } }
+      : this.listFilter(principal, input.filter ?? {});
+    const rows = await this.companies.find({ $and: [...scope, selection] }).select('_id companyName').limit(MAX_BULK + 1).lean();
+    if (rows.length > MAX_BULK) throw new BadRequestException(`الحد الأقصى ${MAX_BULK} شركة في العملية الواحدة؛ ضيّق نطاق التصفية`);
+    if (rows.length !== input.expectedCount) throw new ConflictException('تغيّرت قائمة الشركات، ولم يُحذف شيء. راجع القائمة ثم حدد من جديد.');
+    const { deletedCount } = await this.companies.deleteMany({ $and: [...scope, { _id: { $in: rows.map(row => row._id) } }] });
+    await this.audit.record(principal.id, 'company.delete', 'WhatsAppAccount', input.accountId, {
+      accountId: input.accountId, count: deletedCount, companyNames: rows.slice(0, 50).map(row => row.companyName)
+    });
+    return { deleted: deletedCount };
   }
 
   async assignees(principal: CompanyPrincipal, accountId: string): Promise<CompanyAssigneeView[]> {
@@ -193,8 +213,14 @@ export class CompaniesService {
       if (!header || header.startsWith('عمود ')) throw new BadRequestException(`عمود ${field === 'companyName' ? 'اسم الشركة' : 'الدولة'} مطلوب`);
     }
     const fingerprint = createHash('sha256').update(accountId).update('\0').update(JSON.stringify(mapping)).update('\0').update(file).digest('hex');
-    const existing = await this.batches.findOne({ $and: [accessibleBy(principal.ability, 'import').ofType('CompanyImportBatch'),
+    let existing = await this.batches.findOne({ $and: [accessibleBy(principal.ability, 'import').ofType('CompanyImportBatch'),
       { accountId: new Types.ObjectId(accountId), fingerprint }] });
+    if (existing?.status === 'committed' && await this.lostCompanies(principal, existing as BatchDocument)) {
+      // Some of its companies were deleted or re-imported since, so the same file may be reviewed again as a new batch.
+      existing.fingerprint = `${fingerprint}:${existing._id.toString()}`;
+      await existing.save();
+      existing = null;
+    }
     if (existing && existing.status !== 'preview') return this.previewView(existing as BatchDocument);
     const rows = await this.matchRows(principal, accountId, parsed, mapping);
     let batch: BatchDocument;
@@ -219,6 +245,12 @@ export class CompaniesService {
       }
     }
     return this.previewView(batch);
+  }
+
+  private async lostCompanies(principal: CompanyPrincipal, batch: BatchDocument): Promise<boolean> {
+    const present = await this.companies.countDocuments({ $and: [accessibleBy(principal.ability, 'import').ofType('Company'),
+      { accountId: batch.accountId, importBatchId: batch._id }] });
+    return present < (batch.result?.created ?? 0) + (batch.result?.updated ?? 0);
   }
 
   private async matchRows(principal: CompanyPrincipal, accountId: string, parsed: ParsedSheet,

@@ -14,7 +14,7 @@ const PAGE_SIZE = 50;
 const categoryPatterns: Record<AuditCategory, RegExp> = {
   permissions: /^(user|role|account\.member)\./,
   assignments: /^(conversation\.assign|contact\.owner\.|company\.(assign|unassign)|followup\.)/,
-  data: /^(company\.import|report\.|contact\.company|contacts:|conversations:|call\.handling)/,
+  data: /^(company\.(import|delete)|report\.|contact\.company|contacts:|conversations:|call\.handling)/,
   accounts: /^(account\.(?!member\.)|email\.mailbox)/,
   messages: /^(message\.|email\.(message|review|contact))/,
   sessions: /^(auth\.|user\.accept_invite)/

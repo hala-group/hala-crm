@@ -7,7 +7,7 @@ export const PERMISSIONS = [
   'contacts:read', 'contacts:update', 'contacts:delete', 'contacts:export', 'contacts:assign_owner',
   'calls:read', 'calls:claim', 'calls:review',
   'followups:read', 'followups:read_all', 'followups:manage', 'followups:manage_all', 'followups:assign',
-  'companies:read', 'companies:read_all', 'companies:import', 'companies:assign', 'companies:update',
+  'companies:read', 'companies:read_all', 'companies:import', 'companies:assign', 'companies:update', 'companies:delete',
   'emails:read', 'emails:send', 'emails:manage', 'emails:review',
   'reports:read', 'reports:export', 'reports:manage_settings',
   'audit:read', 'settings:manage'

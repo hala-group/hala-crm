@@ -18,8 +18,9 @@ const rows = [
     candidates: [{ company: saved[0], differences: [{ field: 'القطاع', current: 'مقاولات', imported: 'عقارات' }] }] },
   { rowNumber: 5, country: 'مصر', status: 'invalid', reason: 'اسم الشركة مفقود', candidates: [] }];
 
-async function open(page: Page, options: { items?: object[]; conflictOnce?: boolean } = {}) {
+async function open(page: Page, options: { items?: object[]; conflictOnce?: boolean; noDelete?: boolean; deleteStatus?: number } = {}) {
   const calls: { path: string; query: URLSearchParams; body: string }[] = [];
+  let removed: string[] = [];
   let conflicts = options.conflictOnce ? 1 : 0;
   const preview = { batchId: '807f1f77bcf86cd799439011', accountId, fingerprint: 'abc', status: 'preview', headers: [],
     counts: { total: 4, new: 2, duplicate: 1, ambiguous: 0, invalid: 1 }, rows };
@@ -34,20 +35,25 @@ async function open(page: Page, options: { items?: object[]; conflictOnce?: bool
     else if (path === '/me') body = { id: userId, tenantId, name: 'مالك النظام', email: 'layout@example.test', status: 'active',
       features: ['companies-import'], accountMemberships: [{ accountId, level: 'manage' }],
       role: { id: '507f1f77bcf86cd799439015', name: 'Owner', permissions: ['accounts:access_all', 'accounts:read', 'messages:send',
-        'companies:read_all', 'companies:import', 'companies:assign', 'companies:update'] } };
+        'companies:read_all', 'companies:import', 'companies:assign', 'companies:update', ...(options.noDelete ? [] : ['companies:delete'])] } };
     else if (path === '/whatsapp/accounts') body = [{ _id: accountId, label: 'رقم المبيعات', phoneNumber: '+201000000001', status: 'connected' }];
     else if (path === '/message-push/config') body = { enabled: false };
     else if (path === '/calls') body = [];
     else if (path === '/companies/capabilities') body = { enabled: true };
     else if (path === '/companies/assignees') body = people;
     else if (path === '/companies/assign') body = { assigned: 3 };
-    else if (path === '/companies/imports/preview') body = calls.at(-1)!.body.includes('name="mapping"') ? preview
+    else if (path === '/companies/delete') {
+      if (options.deleteStatus) { await route.fulfill({ status: options.deleteStatus, json: { message: 'changed' } }); return; }
+      const input = request.postDataJSON() as { companyIds: string[] };
+      removed = input.companyIds;
+      body = { deleted: removed.length };
+    } else if (path === '/companies/imports/preview') body = calls.at(-1)!.body.includes('name="mapping"') ? preview
       : { headers: ['اسم الشركة', 'الدولة', 'رقم الجوال', 'ملاحظات'], sampleRows: [{ rowNumber: 2, cells: ['شركة جديدة 1', 'مصر', '+201000000010', ''] }] };
     else if (path.endsWith('/commit')) {
       if (conflicts-- > 0) { await route.fulfill({ status: 409, json: { message: 'تغيّر السجل', batchStatus: 'processing', rowNumber: 4 } }); return; }
       body = { ...preview, status: 'committed', result: { created: 2, updated: 1, ignored: 1, assigned: 3 } };
     } else if (path === '/companies') {
-      const items = options.items ?? saved;
+      const items = (options.items ?? saved).filter(item => !removed.includes((item as { _id: string })._id));
       body = { items: url.searchParams.get('q') ? [] : items, total: items.length, page: 1, pageSize: 50, countries: ['السعودية', 'مصر'] };
     }
     await route.fulfill({ json: body });
@@ -102,6 +108,38 @@ test('selected companies are shared between employees and can be released', asyn
   expect(calls.filter(call => call.path === '/companies/assign').map(call => JSON.parse(call.body))).toEqual([
     { accountId, ownerUserIds: people.map(person => person._id), companyIds: [saved[0]!._id, saved[2]!._id] },
     { accountId, ownerUserIds: [], companyIds: [saved[0]!._id] }]);
+});
+
+test('deleting asks first, then removes only the selected companies', async ({ page }) => {
+  const calls = await open(page);
+  const deletions = () => calls.filter(call => call.path === '/companies/delete').map(call => JSON.parse(call.body));
+  const answers = [false, true];
+  const questions: string[] = [];
+  page.on('dialog', dialog => { questions.push(dialog.message()); return answers.shift() ? dialog.accept() : dialog.dismiss(); });
+  await page.getByLabel('تحديد شركة النور 1').check();
+  await page.getByRole('button', { name: 'حذف', exact: true }).click();
+  expect(questions[0]).toContain('«شركة النور 1» نهائيًا');
+  expect(deletions()).toEqual([]);
+  await page.getByLabel('تحديد شركة النور 3').check();
+  await page.getByRole('button', { name: 'حذف', exact: true }).click();
+  await expect(page.getByText('تم حذف 2 شركة.')).toBeVisible();
+  await expect(page.locator('.list li')).toHaveCount(1);
+  await expect(page.locator('.bulk')).toHaveCount(0);
+  expect(deletions()).toEqual([{ accountId, expectedCount: 2, companyIds: [saved[0]!._id, saved[2]!._id] }]);
+});
+
+test('a refused deletion explains why, and the button needs permission', async ({ page }) => {
+  await open(page, { deleteStatus: 409 });
+  page.on('dialog', dialog => dialog.accept());
+  await page.getByLabel('تحديد الكل').check();
+  await page.getByRole('button', { name: 'حذف', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('لم يُحذف شيء');
+  await expect(page.locator('.list li')).toHaveCount(3);
+  await page.unroute('**/api/v1/**');
+  await open(page, { noDelete: true });
+  await page.getByLabel('تحديد الكل').check();
+  await expect(page.getByRole('button', { name: 'إزالة المسؤول' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'حذف', exact: true })).toHaveCount(0);
 });
 
 test('filters reach the API and can be cleared', async ({ page }) => {

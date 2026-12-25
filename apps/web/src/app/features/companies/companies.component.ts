@@ -46,12 +46,12 @@ import { OwnerPickerComponent } from './owner-picker.component';
           </div>
         </section>
 
-        @if (assignStatus()) { <p class="success" role="status">{{ assignStatus() }}</p> }
+        @if (status()) { <p class="success" role="status">{{ status() }}</p> }
 
         @if (store.companies().length) {
           <section class="list" [class.refreshing]="store.loading()" aria-label="قائمة الشركات">
             <header>
-              @if (canAssign()) {
+              @if (canSelect()) {
                 <label class="check"><input type="checkbox" [checked]="pageSelected()" (change)="togglePage($event)" /> تحديد {{ pageCount() > 1 ? 'الصفحة' : 'الكل' }}</label>
               }
               <span>{{ store.total() }} شركة</span>
@@ -59,7 +59,7 @@ import { OwnerPickerComponent } from './owner-picker.component';
             <ul>
               @for (company of store.companies(); track company._id) {
                 <li [class.selected]="isSelected(company._id)">
-                  @if (canAssign()) { <input type="checkbox" [checked]="isSelected(company._id)" [disabled]="allMatching()" (change)="toggle(company._id)" [attr.aria-label]="'تحديد ' + company.companyName" /> }
+                  @if (canSelect()) { <input type="checkbox" [checked]="isSelected(company._id)" [disabled]="allMatching()" (change)="toggle(company._id)" [attr.aria-label]="'تحديد ' + company.companyName" /> }
                   <div class="name"><strong>{{ company.companyName }}</strong><span>{{ company.country }}@if (company.sector) { · {{ company.sector }} }</span></div>
                   <div class="contact">
                     @if (company.whatsapp) { <bdi dir="ltr">{{ company.whatsapp }}</bdi> }
@@ -94,15 +94,18 @@ import { OwnerPickerComponent } from './owner-picker.component';
           </div>
         }
 
-        @if (canAssign() && selectionCount()) {
-          <section class="bulk" aria-label="إسناد الشركات المحددة">
+        @if (canSelect() && selectionCount()) {
+          <section class="bulk" aria-label="إجراءات الشركات المحددة">
             <div class="bulk-head"><strong>{{ selectionCount() }} محددة</strong>
               @if (!allMatching() && pageSelected() && store.total() > selectionCount()) { <button type="button" class="link" (click)="allMatching.set(true)">تحديد كل النتائج ({{ store.total() }})</button> }
               <button type="button" class="link quiet" (click)="clearSelection()">إلغاء التحديد</button></div>
-            <hala-owner-picker label="إسناد إلى" [owners]="store.assignees()" [(selected)]="bulkOwners" />
+            @if (canAssign()) { <hala-owner-picker label="إسناد إلى" [owners]="store.assignees()" [(selected)]="bulkOwners" /> }
             <div class="actions">
+              @if (canAssign()) {
               <button type="button" class="primary" [disabled]="store.loading() || !bulkOwners().length" (click)="assignSelected(bulkOwners())">{{ bulkOwners().length > 1 ? 'توزيع بالتناوب' : 'إسناد' }}</button>
               <button type="button" class="plain" [disabled]="store.loading()" (click)="assignSelected([])">إزالة المسؤول</button>
+              }
+              @if (canDelete()) { <button type="button" class="danger" [disabled]="store.loading()" (click)="deleteSelected()">حذف</button> }
             </div>
           </section>
         }
@@ -113,12 +116,13 @@ import { OwnerPickerComponent } from './owner-picker.component';
     :host { display: block; }
     .companies-page { display: grid; gap: 1rem; max-width: 64rem; box-sizing: border-box; margin: auto; padding: 1.25rem clamp(.75rem, 3vw, 2rem) 3rem; color: #19342e; }
     .companies-page > * { min-width: 0; margin: 0; }
-    .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } .actions { display: flex; gap: .5rem; }
+    .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } .actions { display: flex; gap: .5rem; } .bulk .actions { flex-wrap: wrap; }
     h1 { margin: 0; font-size: 1.5rem; } .page-heading p { margin: .15rem 0 0; color: #60736c; font-size: .88rem; }
     button, a.plain { min-height: 2.5rem; box-sizing: border-box; padding: .45rem 1rem; border: 1px solid transparent; border-radius: .6rem; font: inherit; font-size: .9rem; white-space: nowrap; cursor: pointer; }
     button:disabled { opacity: .55; cursor: default; }
     button:focus-visible, a:focus-visible { outline: 2px solid #176f57; outline-offset: 2px; }
     .primary { background: #0d7664; color: #fff; } button.plain, a.plain { background: #fff; border-color: #d3dfda; color: #28564a; text-decoration: none; }
+    .danger { margin-inline-start: auto; background: #fff; border-color: #e0b4ae; color: #a3302a; }
     .link { padding-inline: .5rem; background: none; color: #0b6b56; font-weight: 600; } .link.quiet { color: #60736c; font-weight: 400; }
 
     .filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; padding: .9rem 1rem; border: 1px solid #e1e9e5; border-radius: .9rem; background: #fff; }
@@ -158,13 +162,15 @@ export class CompaniesComponent implements OnInit {
   readonly selected = signal<string[]>([]);
   readonly allMatching = signal(false);
   readonly bulkOwners = signal<string[]>([]);
-  readonly assignStatus = signal('');
+  readonly status = signal('');
   readonly ownerTabs: { value: CompanyFilters['owner']; label: string }[] = [
     { value: '', label: 'الكل' }, { value: 'me', label: 'مسندة لي' }, { value: 'unassigned', label: 'غير مسندة' }
   ];
   readonly pageCount = computed(() => Math.max(1, Math.ceil(this.store.total() / this.store.pageSize())));
   readonly filtered = computed(() => Object.values(this.store.filters()).some(Boolean));
   readonly canAssign = computed(() => this.permissions.can('companies:assign', this.store.accountId() ?? undefined));
+  readonly canDelete = computed(() => this.permissions.can('companies:delete', this.store.accountId() ?? undefined));
+  readonly canSelect = computed(() => this.canAssign() || this.canDelete());
   readonly canImport = computed(() => this.store.featureEnabled() && Boolean(this.store.accountId()) && this.canAssign() &&
     this.permissions.can('companies:import', this.store.accountId() ?? undefined));
   readonly selectionCount = computed(() => this.allMatching() ? this.store.total() : this.selected().length);
@@ -184,18 +190,18 @@ export class CompaniesComponent implements OnInit {
 
   text(event: Event): string { return (event.target as HTMLSelectElement).value; }
   async selectAccount(id: string): Promise<void> {
-    this.importing.set(false); this.clearSelection(); this.assignStatus.set('');
+    this.importing.set(false); this.clearSelection(); this.status.set('');
     await this.store.load(id);
     if (!this.permissions.can('companies:assign', id)) return;
-    try { await this.store.loadAssignees(id); } catch { this.assignStatus.set('تعذر تحميل قائمة الموظفين. حدّث الصفحة قبل الإسناد.'); }
+    try { await this.store.loadAssignees(id); } catch { this.status.set('تعذر تحميل قائمة الموظفين. حدّث الصفحة قبل الإسناد.'); }
   }
 
-  startImport(): void { this.clearSelection(); this.assignStatus.set(''); this.importing.set(true); }
+  startImport(): void { this.clearSelection(); this.status.set(''); this.importing.set(true); }
   clearSelection(): void { this.selected.set([]); this.allMatching.set(false); this.bulkOwners.set([]); }
   browse(filters: Partial<CompanyFilters>): void {
     const current = this.store.filters();
     if (Object.entries(filters).every(([key, value]) => current[key as keyof CompanyFilters] === value)) return;
-    this.clearSelection(); this.assignStatus.set('');
+    this.clearSelection(); this.status.set('');
     void this.store.browse(filters);
   }
   clearFilters(): void { this.browse({ q: '', country: '', owner: '' }); }
@@ -213,10 +219,20 @@ export class CompaniesComponent implements OnInit {
       ? [...new Set([...ids, ...page])] : ids.filter(id => !page.includes(id)));
   }
   async assignSelected(owners: string[]): Promise<void> {
-    this.assignStatus.set('');
+    this.status.set('');
     const count = await this.store.assign(this.allMatching() ? null : this.selected(), owners);
     if (count === null) return;
     this.clearSelection();
-    this.assignStatus.set(owners.length ? `تم إسناد ${count} شركة.` : `أُزيل المسؤول عن ${count} شركة.`);
+    this.status.set(owners.length ? `تم إسناد ${count} شركة.` : `أُزيل المسؤول عن ${count} شركة.`);
+  }
+  async deleteSelected(): Promise<void> {
+    const count = this.selectionCount();
+    const single = count === 1 ? this.store.companies().find(company => this.isSelected(company._id))?.companyName : undefined;
+    const target = single ? `ستُحذف «${single}» نهائيًا` : `سيُحذف نهائيًا عدد ${count} من الشركات`;
+    if (!window.confirm(`${target} ولا يمكن التراجع. لن تتأثر المحادثات. هل تريد المتابعة؟`)) return;
+    this.status.set('');
+    const deleted = await this.store.remove(this.allMatching() ? null : this.selected(), count);
+    this.clearSelection();
+    if (deleted !== null) this.status.set(single ? `حُذفت «${single}».` : `تم حذف ${deleted} شركة.`);
   }
 }

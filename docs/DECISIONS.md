@@ -388,3 +388,10 @@
 - The web app keeps the API's error code and message ID, so a failed message is retried by its server ID and shows an Arabic reason. Technical WhatsApp text stays in the tooltip only.
 - A message the server stored as failed stays in the conversation with a retry action, and its draft is cleared. A message the server refused keeps its draft and shows no bubble.
 - If the connection drops before a reply, the draft stays and sending the same content again reuses its `clientMessageId`, so the customer cannot receive it twice.
+
+### Deleting companies (2026-12-25)
+
+- At the user's request, selected or filtered companies can be deleted permanently (`POST /companies/delete`, 5,000 per operation). Contacts and conversations are separate records and stay.
+- Deletion has its own permission, `companies:delete`, held by owners and admins, and needs manage access to the number. The request carries the count the user confirmed; if the match differs, nothing is deleted. Each deletion is in the audit log with up to 50 company names.
+- A committed import file whose companies were since deleted or re-imported can be reviewed again. Before this, the same file always returned the old result.
+- Owner and admin system roles receive newly added permissions when the API starts, because hosted tenants do not rerun the bootstrap and system roles cannot be edited.
