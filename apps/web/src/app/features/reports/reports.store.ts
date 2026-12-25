@@ -3,7 +3,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 import { type ReportAccountOption, type ReportMetricsView, type ReportSettingsView, type ReportUserOption } from '@hala/shared';
-import { cairoLocalToUtc, toCairoLocalInput } from '../follow-ups/follow-up-time';
+import { cairoLocalToUtc } from '../follow-ups/follow-up-time';
+import { lastDays } from './report-schedule';
 
 interface ReportsState {
   featureEnabled: boolean;
@@ -25,18 +26,10 @@ function nextDate(date: string): string {
   return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
 }
 
-function initialRange(): { fromDate: string; toDate: string } {
-  const today = toCairoLocalInput(new Date().toISOString()).slice(0, 10);
-  const [year, month, day] = today.split('-').map(Number);
-  const start = new Date(Date.UTC(year!, month! - 1, day! - 29));
-  return { fromDate: `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, '0')}-${String(start.getUTCDate()).padStart(2, '0')}`,
-    toDate: today };
-}
-
 export const ReportsStore = signalStore(
   { providedIn: 'root' },
   withState<ReportsState>({ featureEnabled: false, accounts: [], users: [], selectedAccountId: '', selectedUserId: '',
-    ...initialRange(), report: null, settings: null, loading: false, error: null }),
+    ...lastDays(30), report: null, settings: null, loading: false, error: null }),
   withMethods((store, http = inject(HttpClient)) => {
     let latestReportRequest = 0;
     const queryParams = (): HttpParams | null => {
@@ -89,11 +82,12 @@ export const ReportsStore = signalStore(
         } catch { if (requestId === latestReportRequest) patchState(store, { error: 'تعذر احتساب المؤشرات؛ جرّب نطاقًا أقصر أو رقمًا واحدًا.' }); }
         finally { if (requestId === latestReportRequest) patchState(store, { loading: false }); }
       },
-      async saveSettings(input: Pick<ReportSettingsView, 'weeklyHours' | 'holidays'>): Promise<void> {
+      async saveSettings(input: Pick<ReportSettingsView, 'weeklyHours' | 'holidays'>): Promise<boolean> {
         patchState(store, { loading: true, error: null });
         try { patchState(store, { settings: await firstValueFrom(http.patch<ReportSettingsView>('/api/v1/reports/settings', input)) });
           await this.loadReport();
-        } catch { patchState(store, { error: 'تعذر حفظ ساعات العمل أو العطلات. تحقق من الأيام والأوقات المدخلة.' }); }
+          return true;
+        } catch { patchState(store, { error: 'تعذر حفظ ساعات العمل أو العطلات. تحقق من الأيام والأوقات المدخلة.' }); return false; }
         finally { patchState(store, { loading: false }); }
       },
       async exportCsv(): Promise<void> {

@@ -108,24 +108,24 @@ import { NavigationIconComponent } from './navigation-icon.component';
 
     .shell { min-height: 100dvh; padding-inline-start: var(--sidebar-width); --sidebar-width: 15.5rem; --shell-header-height: 0rem; --shell-content-padding: 1rem; }
     .mobile-header { display: none; }
-    .sidebar { position: fixed; z-index: 100; inset-block: 0; inset-inline-start: 0; width: var(--sidebar-width); height: 100dvh; display: flex; flex-direction: column; gap: 1rem; padding: 1.25rem .85rem; background: #123e35; color: #fff; box-shadow: 0 0 12px #123e3520; }
+    .sidebar { position: fixed; z-index: 100; inset-block: 0; inset-inline-start: 0; width: var(--sidebar-width); height: 100dvh; display: flex; flex-direction: column; gap: 1rem; padding: 1.25rem .85rem; background: #fff; color: #19342e; border-inline-end: 1px solid #dfe8e4; }
     .brand { display: inline-flex; align-items: center; gap: .65rem; color: inherit; text-decoration: none; white-space: nowrap; font-size: 1.15rem; }
     .brand img { width: 2.75rem; height: 2.75rem; border-radius: 50%; object-fit: cover; background: white; }
-    .sidebar-brand { padding: .25rem .55rem 1.2rem; border-block-end: 1px solid #ffffff25; }
-    .sidebar-nav { display: flex; flex-direction: column; gap: .3rem; overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #ffffff45 transparent; }
+    .sidebar-brand { padding: .25rem .55rem 1.2rem; border-block-end: 1px solid #e6efeb; }
+    .sidebar-nav { display: flex; flex-direction: column; gap: .3rem; overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #c4d3cd transparent; }
     nav a { display: flex; align-items: center; gap: .8rem; text-decoration: none; font-weight: 500; font-size: .95rem; border: 1px solid transparent; }
-    .sidebar-nav a { padding: .75rem .85rem; color: #d2f5e7; border-radius: .7rem; }
+    .sidebar-nav a { padding: .75rem .85rem; color: #3f5750; border-radius: .7rem; }
     @media (max-height: 900px) { .sidebar { gap: .6rem; padding-block: .8rem; } .sidebar-brand { padding-block-end: .7rem; } .sidebar-nav { gap: .1rem; } .sidebar-nav a { padding-block: .5rem; } }
-    @media (hover: hover) { .sidebar-nav a:hover { color: white; background: #ffffff17; } .drawer-nav a:hover { background: #f5faf8; } }
-    .sidebar-nav a.active { color: white; background: #00876d; border-color: #ffffff30; font-weight: 700; }
-    .user-nav { margin-block-start: auto; display: grid; gap: .7rem; border-block-start: 1px solid #ffffff25; padding-block-start: 1rem; }
-    .profile-link { display: flex; align-items: center; gap: .5rem; text-decoration: none; color: inherit; padding: .5rem; border-radius: .7rem; background: #1c5247; border: 1px solid #286d5e; flex-wrap: wrap; }
-    .profile-link:hover, .profile-link.active { background: #266b5c; }
+    @media (hover: hover) { .sidebar-nav a:hover { color: #19342e; background: #f3f7f5; } .drawer-nav a:hover { background: #f5faf8; } }
+    .sidebar-nav a.active { color: #005c4b; background: #e3f1eb; font-weight: 700; }
+    .user-nav { margin-block-start: auto; display: grid; gap: .7rem; border-block-start: 1px solid #e6efeb; padding-block-start: 1rem; }
+    .profile-link { display: flex; align-items: center; gap: .5rem; text-decoration: none; color: inherit; padding: .5rem; border-radius: .7rem; background: #f3f7f5; border: 1px solid #dfe8e4; flex-wrap: wrap; }
+    .profile-link:hover, .profile-link.active { background: #e3f1eb; }
     .user-avatar { width: 2.1rem; height: 2.1rem; border-radius: 50%; background: #00a884; color: white; display: grid; place-items: center; font-size: .75rem; font-weight: 700; flex-shrink: 0; }
     .user-name { font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
-    .user-role-badge { font-size: .7rem; background: #0b7a5a; color: #a7f3d0; padding: .12rem .45rem; border-radius: 1rem; font-weight: 600; }
-    .btn-logout { background: #1a4a40; border: 1px solid #286d5e; color: #e2e8f0; border-radius: .55rem; padding: .5rem .85rem; cursor: pointer; font-size: .85rem; }
-    .btn-logout:hover { background: #286d5e; }
+    .user-role-badge { font-size: .7rem; background: #d5ebe2; color: #005c4b; padding: .12rem .45rem; border-radius: 1rem; font-weight: 600; }
+    .btn-logout { background: #fff; border: 1px solid #eed4d4; color: #a02626; border-radius: .55rem; padding: .5rem .85rem; cursor: pointer; font-size: .85rem; }
+    .btn-logout:hover { background: #fdf4f4; }
     .navigation-drawer { inset-block: 0; inset-inline: 0 auto; margin: 0; width: min(20rem, 88vw); height: 100dvh; max-height: 100dvh; max-width: none; padding: 1rem; border: 0; background: #fff; color: #19342e; box-shadow: 0 0 40px #0003; overflow-y: auto; }
     .navigation-drawer::backdrop { background: #0b141a88; }
     .drawer-heading { display: flex; justify-content: space-between; align-items: center; padding-block-end: 1rem; }

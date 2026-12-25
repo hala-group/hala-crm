@@ -364,3 +364,12 @@
 - Every existing URL, route guard and permission is unchanged; the API still enforces access.
 - People who manage numbers see a red dot on settings when a number that should be connected is disconnected, logged out or in error. Numbers that were disabled or disconnected on purpose do not trigger it.
 - Hover styling applies only to devices that can hover, and differs from the current-page styling, so a past touch no longer looks like a second selected page.
+- At the user's request, the desktop sidebar is white with green accents, matching the mobile drawer. The mobile header stays dark green.
+
+### Calmer reports and follow-ups pages (2026-12-25)
+
+- At the user's request, both pages were redesigned. Calculations, permissions and API calls are unchanged.
+- Reports groups the figures into "needs attention" and "activity". Red marks only figures above zero. Calculation notes and working hours are collapsed; unconfirmed hours show one short line with a link to review them. The per-number table appears only when there is more than one number, because a single row repeats the totals.
+- Reports has 7, 30 and 90 day shortcuts. Holidays are picked with a date field instead of typed text.
+- Follow-ups shows counts on the tabs instead of separate cards, and leaves the daily summary out of the page's alerts because it repeats those counts. Editing and history are collapsed inside each card.
+- Dates and numbers on both pages use Latin digits. The Arabic-Indic zero looked like a dot.

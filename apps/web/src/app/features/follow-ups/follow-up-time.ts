@@ -32,5 +32,5 @@ export function toCairoLocalInput(value: string): string {
 }
 
 export function formatCairoDate(value: string): string {
-  return new Intl.DateTimeFormat('ar-EG', { timeZone: TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
