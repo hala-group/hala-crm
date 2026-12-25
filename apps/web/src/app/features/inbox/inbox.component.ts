@@ -18,6 +18,7 @@ import { contactPhoneNumber, followUpCreateSchema, subject, type CallView, type 
 import { InboxStore, type FilterTab } from './inbox.store';
 import { CallHistoryStore } from './call-history.store';
 import { MessagesStore } from './messages.store';
+import { failureLabel, sendFailure } from './send-error';
 import { MediaPreviewComponent } from './media-preview.component';
 import { AccountsStore } from '../accounts/accounts.store';
 import { ComposerComponent } from './composer.component';
@@ -800,8 +801,11 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
                   ) {
                     <p>{{ missingMessageContent(message) }}</p>
                   }
-                  @if (message.failureReason) {
-                    <p role="alert">{{ failureLabel(message.failureReason) }}</p>
+                  @if (message.status === 'failed') {
+                    <div class="message-failure">
+                      <p role="alert" [title]="message.failureReason ?? ''">{{ failureLabel(message.failureReason ?? 'SEND_FAILED') }}</p>
+                      @if (canSend(conversation)) { <button type="button" (click)="retry(message)">إعادة المحاولة</button> }
+                    </div>
                   }
                   <div class="actions">
                     @if (canSend(conversation)) {
@@ -861,9 +865,6 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
                             >
                               تعديل
                             </button>
-                          }
-                          @if (message.status === 'failed' && canSend(conversation)) {
-                            <button type="button" (click)="retry(message)">إعادة المحاولة</button>
                           }
                           @if (canDelete(conversation)) {
                             <button type="button" (click)="remove(message, 'me')">إخفاء لدي</button>
@@ -1714,6 +1715,9 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
         font-weight: 600;
         color: #475569;
       }
+      .message-failure { display: grid; justify-items: start; gap: .3rem; max-width: 20rem; margin-block-start: .35rem; padding: .45rem .6rem; border-radius: .5rem; background: #fff1ef; }
+      .message-failure p { margin: 0; color: #982d27; font-size: .8rem; line-height: 1.6; }
+      .message-failure button { min-height: 2.25rem; padding: .3rem .8rem; border: 1px solid #d9b1ac; border-radius: .5rem; background: #fff; color: #982d27; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
       .owner-section, .followup-create { border-block-end: 1px solid #e6eee9; }
       .owner-section label, .followup-create label { display: grid; gap: .35rem; margin-block: .45rem; color: #52675e; font-size: .8rem; }
       .owner-section select, .followup-create input, .followup-create textarea {
@@ -3279,15 +3283,8 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class InboxComponent implements OnInit {
-  failureLabel(reason: string): string {
-    switch (reason) {
-      case 'RECIPIENT_NOT_REGISTERED': return 'لم يتم العثور على هذا الرقم في واتساب. تحقق من رمز الدولة والرقم.';
-      case 'RECIPIENT_LOOKUP_FAILED': return 'تعذر التحقق من الرقم عبر واتساب. حاول مرة أخرى لاحقًا.';
-      case 'bad-request': return 'رفض واتساب الطلب. تحقق من الرقم وحالة الحساب ثم أعد المحاولة.';
-      case 'ACCOUNT_NOT_RUNNING': return 'حساب واتساب غير متصل.';
-      default: return reason;
-    }
-  }
+  readonly failureLabel = failureLabel;
+  private unconfirmedNewChat: { key: string; clientMessageId: string } | null = null;
   readonly inbox = inject(InboxStore);
   readonly calls = inject(CallHistoryStore);
   readonly messages = inject(MessagesStore);
@@ -4058,16 +4055,19 @@ export class InboxComponent implements OnInit {
   sendNewChat(): void {
     const input = this.newChat();
     if (!input.accountId || !input.to.trim() || !input.text.trim()) return;
+    const key = JSON.stringify([input.accountId, input.to.trim(), input.text.trim()]);
+    const clientMessageId = this.unconfirmedNewChat?.key === key ? this.unconfirmedNewChat.clientMessageId : crypto.randomUUID();
     void firstValueFrom(
       this.http.post<MessageView>('/api/v1/messages', {
         type: 'text',
         accountId: input.accountId,
         to: input.to.trim(),
         text: input.text.trim(),
-        clientMessageId: crypto.randomUUID(),
+        clientMessageId,
       }),
     )
       .then(async (message) => {
+        this.unconfirmedNewChat = null;
         this.newChatError.set(null);
         this.showNewChat.set(false);
         this.newChat.set({ accountId: '', to: '', text: '' });
@@ -4076,13 +4076,20 @@ export class InboxComponent implements OnInit {
         const conversation = this.inbox.items().find((item) => item._id === message.conversationId);
         if (conversation) this.select(conversation);
       })
-      .catch(() => this.newChatError.set('تعذر بدء المحادثة'));
+      .catch((error: unknown) => {
+        const failure = sendFailure(error, 'تعذر بدء المحادثة. حاول مرة أخرى.');
+        this.unconfirmedNewChat = failure.unconfirmed ? { key, clientMessageId } : null;
+        if (!failure.messageId) { this.newChatError.set(failure.text); return; }
+        this.newChat.set({ accountId: '', to: '', text: '' });
+        this.newChatError.set(`${failure.text} حُفظت الرسالة في المحادثة، فأعد المحاولة من هناك.`);
+        void this.inbox.load();
+      });
   }
   retry(message: MessageView): void {
     void this.composer
       .retry(message)
       .then(() => this.actionError.set(null))
-      .catch(() => this.actionError.set('تعذرت إعادة المحاولة'));
+      .catch((error: unknown) => this.actionError.set(sendFailure(error, 'تعذرت إعادة المحاولة').text));
   }
   edit(message: MessageView): void {
     void this.composer
@@ -4115,7 +4122,7 @@ export class InboxComponent implements OnInit {
           this.forwardId.set(null);
           this.actionError.set(null);
         })
-        .catch(() => this.actionError.set('تعذر تحويل الرسالة'));
+        .catch((error: unknown) => this.actionError.set(sendFailure(error, 'تعذر تحويل الرسالة').text));
   }
 
   getQuotedMessage(message: MessageView): MessageView | undefined {

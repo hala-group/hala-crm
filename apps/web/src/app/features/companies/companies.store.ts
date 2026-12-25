@@ -4,7 +4,7 @@ import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 import { type CompanyAssigneeView, type CompanyImportCommitInput, type CompanyImportPreviewView,
   type CompanyListView, type CompanyView } from '@hala/shared';
-import { ApiError } from '../../core/api.interceptor';
+import { ApiError } from '../../core/api-error';
 
 export interface CompanyHeaderPreview { headers: string[]; sampleRows: Array<{ rowNumber: number; cells: string[] }> }
 export interface CompanyFilters { q: string; country: string; owner: '' | 'me' | 'unassigned' }

@@ -382,3 +382,9 @@
 - Import rows are grouped into new, needs review and invalid, shown 50 at a time without virtual scrolling: a file has at most 500 rows, and rows differ in height when a comparison is open, which fixed-height virtual scrolling cannot show correctly.
 - Employees are picked with checkboxes instead of a multi-select list. Bulk assignment appears only after selecting companies. The number and country filters appear only when there is more than one choice.
 - Refresh keeps the current filters and page. Resuming an interrupted import no longer asks for employees, because the saved assignment is used.
+
+### Message failures and retry (2026-12-25)
+
+- The web app keeps the API's error code and message ID, so a failed message is retried by its server ID and shows an Arabic reason. Technical WhatsApp text stays in the tooltip only.
+- A message the server stored as failed stays in the conversation with a retry action, and its draft is cleared. A message the server refused keeps its draft and shows no bubble.
+- If the connection drops before a reply, the draft stays and sending the same content again reuses its `clientMessageId`, so the customer cannot receive it twice.

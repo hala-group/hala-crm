@@ -2,14 +2,8 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { catchError, throwError } from 'rxjs';
 import { inject } from '@angular/core';
 import { from, switchMap } from 'rxjs';
+import { ApiError } from './api-error';
 import { AuthStore } from './auth.store';
-
-export class ApiError extends Error {
-  constructor(readonly status: number, message: string, readonly body?: unknown) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
 
 let refreshInFlight: Promise<string> | null = null;
 
