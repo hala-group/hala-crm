@@ -53,6 +53,35 @@ describe('Inbox SignalStores', () => {
     injector.destroy();
   });
 
+  it('filters by a WhatsApp label and follows live label changes', async () => {
+    const label = { _id: 'l1', accountId: 'a1', labelId: '7', name: 'VIP', color: 1 };
+    let labels = [label];
+    const get = vi.fn((url: string, _options?: { params: { get(name: string): string | null } }) =>
+      of(url.endsWith('whatsapp-labels') ? { items: labels } : { items: [{ ...conversation, tags: ['x'], waLabelIds: ['7'] }], nextCursor: null }));
+    const injector = createEnvironmentInjector([PermissionsStore, InboxStore, { provide: HttpClient, useValue: { get } }], Injector.NULL);
+    const store = injector.get(InboxStore);
+    await store.loadWaLabels();
+    store.setSelectedWaLabel(label);
+    await store.load();
+    expect(get.mock.lastCall?.[1]?.params.get('waLabel')).toBe('l1');
+    store.apply({ ...conversation, unreadCount: 5 });
+    expect(store.items()[0]).toMatchObject({ unreadCount: 5, tags: ['x'], waLabelIds: ['7'] });
+    store.apply({ ...conversation, _id: 'c2', waLabelIds: [] });
+    // The same label ID on another number is a different label.
+    store.apply({ ...conversation, _id: 'c3', accountId: 'a2', waLabelIds: ['7'] });
+    expect(store.items()).toHaveLength(1);
+    expect(store.applyWaLabels('c4', 'a1', ['7'])).toBe(true);
+    expect(store.applyWaLabels('c1', 'a1', [])).toBe(false);
+    expect(store.items()).toEqual([]);
+    labels = [];
+    expect(await store.loadWaLabels()).toBe(true);
+    expect(store.selectedWaLabel()).toBeNull();
+    store.setSelectedWaLabel(label);
+    store.filter('a2', '');
+    expect(store.selectedWaLabel()).toBeNull();
+    injector.destroy();
+  });
+
   it('loads cursor pages and applies live conversation updates', async () => {
     const http = { get: vi.fn(() => of({ items: [conversation], nextCursor: 'next' })) };
     const injector = createEnvironmentInjector(

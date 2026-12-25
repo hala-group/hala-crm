@@ -121,6 +121,10 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
           await processor.syncContact(event);
         } else if (event.type === 'wa.chat.read_state') {
           await processor.syncChatReadState(event);
+        } else if (event.type === 'wa.label') {
+          await processor.syncLabel(event);
+        } else if (event.type === 'wa.label.chat') {
+          await processor.syncLabelChat(event);
         } else if (event.type === 'wa.call') {
           await this.callQueue!.add('call', event, { attempts: 5, backoff: { type: 'exponential', delay: 1000 }, removeOnComplete: true });
         } else if (event.type === 'wa.message.status') {

@@ -24,6 +24,14 @@ export interface ConversationRecord {
   profileStatus?: 'pending' | 'ready' | 'unavailable' | 'failed'; profileCheckedAt?: Date;
   createdAt: Date; updatedAt: Date;
 }
+export interface WaLabelRecord {
+  tenantId: Types.ObjectId; accountId: Types.ObjectId; labelId: string; name?: string;
+  color?: number; type?: number; order?: number; active?: boolean; deleted: boolean;
+  createdAt: Date; updatedAt: Date;
+}
+export interface WaLabelChatRecord {
+  tenantId: Types.ObjectId; accountId: Types.ObjectId; labelId: string; chatId: string; createdAt: Date;
+}
 export interface MessageRecord {
   tenantId: Types.ObjectId; accountId: Types.ObjectId; conversationId: Types.ObjectId; contactId: Types.ObjectId;
   waMessageId: string; clientMessageId?: string; direction: 'in' | 'out'; type: MessageType;
@@ -73,6 +81,21 @@ contactSchema.index({ tenantId: 1, lid: 1 }, { unique: true, partialFilterExpres
 contactSchema.index({ tenantId: 1, phoneE164: 1 }, { partialFilterExpression: { phoneE164: { $type: 'string' } } });
 contactSchema.index({ tenantId: 1, tags: 1 });
 contactSchema.plugin(tenantPlugin);
+
+export const waLabelSchema = new Schema<WaLabelRecord>({
+  tenantId: { type: Schema.Types.ObjectId, required: true }, accountId: { type: Schema.Types.ObjectId, required: true },
+  labelId: { type: String, required: true }, name: String, color: Number, type: Number, order: Number, active: Boolean,
+  deleted: { type: Boolean, default: false }
+}, { collection: 'wa_labels', timestamps: true });
+waLabelSchema.index({ tenantId: 1, accountId: 1, labelId: 1 }, { unique: true });
+waLabelSchema.plugin(tenantPlugin);
+
+export const waLabelChatSchema = new Schema<WaLabelChatRecord>({
+  tenantId: { type: Schema.Types.ObjectId, required: true }, accountId: { type: Schema.Types.ObjectId, required: true },
+  labelId: { type: String, required: true }, chatId: { type: String, required: true }
+}, { collection: 'wa_label_chats', timestamps: { createdAt: true, updatedAt: false } });
+waLabelChatSchema.index({ tenantId: 1, accountId: 1, chatId: 1, labelId: 1 }, { unique: true });
+waLabelChatSchema.plugin(tenantPlugin);
 
 export const conversationSchema = new Schema<ConversationRecord>({
   tenantId: { type: Schema.Types.ObjectId, required: true, index: true },

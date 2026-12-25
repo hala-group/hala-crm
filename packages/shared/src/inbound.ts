@@ -90,7 +90,8 @@ export const inboxListQuerySchema = z.object({
   q: z.string().max(100).optional(), accountId: objectIdSchema.optional(),
   assigned: z.enum(['me', 'unassigned', 'all']).optional(), status: z.enum(['open', 'archived']).optional(),
   unreadOnly: z.preprocess(val => val === 'true' || val === true, z.boolean()).optional(),
-  tag: z.string().max(50).optional()
+  tag: z.string().max(50).optional(),
+  waLabel: objectIdSchema.optional()
 });
 export const messageListQuerySchema = z.object({ cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) });
 
@@ -129,7 +130,11 @@ export interface ConversationView {
   lastMessageStatus?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
   unreadCount: number;
   tags?: string[];
+  /** WhatsApp's own label IDs, unique only within this conversation's account. */
+  waLabelIds?: string[];
 }
+
+export interface WaLabelView { _id: string; accountId: string; labelId: string; name: string; color: number }
 
 export interface CallView {
   _id: string; accountId: string; contactId: string; direction: 'in' | 'out';
@@ -217,6 +222,8 @@ export type DomainEvent =
   | { type: 'message.updated'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; message: MessageView }
   | { type: 'typing'; tenantId: string; accountId: string; conversationId: string; assignedUserId?: string | null; userId: string; active: boolean }
   | { type: 'conversation.updated'; tenantId: string; accountId: string; conversation: ConversationView }
+  | { type: 'conversation.labels'; tenantId: string; accountId: string; conversationId: string; waLabelIds: string[] }
+  | { type: 'account.labels'; tenantId: string; accountId: string }
   | { type: 'followup.reminder'; tenantId: string; accountId: string; userId: string; followUpId: string; dueAt: string }
   | { type: 'followup.daily_summary'; tenantId: string; userId: string; summaryId: string; localDate: string }
   | { type: 'contact.interaction'; tenantId: string; accountId: string; conversationId: string; lastInteractionAt: string; lastCallAt?: string }

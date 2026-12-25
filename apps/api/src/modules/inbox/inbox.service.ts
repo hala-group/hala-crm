@@ -2,13 +2,14 @@ import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundEx
 import { InjectModel } from '@nestjs/mongoose';
 import { accessibleBy } from '@casl/mongoose';
 import { type Model, Types } from 'mongoose';
-import { contactDisplayName, defineAbilityFor, inboxListQuerySchema, isPermission, messageListQuerySchema,
+import { contactChatIds, contactDisplayName, defineAbilityFor, inboxListQuerySchema, isPermission, messageListQuerySchema,
   messageSearchQuerySchema, type MessageSearchResultView,
-  subject, type ConversationView, type MessageView } from '@hala/shared';
+  subject, phoneFromJid, type ConversationView, type MessageView, type WaLabelView } from '@hala/shared';
 import { randomUUID } from 'node:crypto';
 import { createStorageRegistry } from '@hala/shared/storage';
 import { type Principal } from '../../common/auth.types.js';
-import { type ContactRecord, type ContactAvatarRecord, type ConversationRecord, type MediaRecord, type MessageRecord } from './inbox.schema.js';
+import { type ContactRecord, type ContactAvatarRecord, type ConversationRecord, type MediaRecord, type MessageRecord,
+  type WaLabelChatRecord, type WaLabelRecord } from './inbox.schema.js';
 import { AccountCommandService } from '../whatsapp-accounts/account-command.service.js';
 import { type UserRecord } from '../users/user.schema.js';
 import { type RoleRecord } from '../roles/role.schema.js';
@@ -20,6 +21,9 @@ import { AuditService } from '../audit/audit.service.js';
 type ConversationDoc = ConversationRecord & { _id: Types.ObjectId };
 type MessageDoc = MessageRecord & { _id: Types.ObjectId };
 type MediaDoc = MediaRecord & { _id: Types.ObjectId };
+
+/** Labels people make or pick: none, predefined and custom. The other types are lists WhatsApp computes itself. */
+const VISIBLE_LABEL = { deleted: { $ne: true }, active: { $ne: false }, name: { $nin: [null, ''] }, type: { $in: [null, 0, 4, 5] } };
 
 @Injectable()
 export class InboxService {
@@ -36,7 +40,9 @@ export class InboxService {
     @InjectModel('AccountMember') private readonly members: Model<AccountMemberRecord>,
     @Inject(RedisBusService) private readonly bus: RedisBusService,
     @Inject(AccountCommandService) private readonly commands: AccountCommandService,
-    @Inject(AuditService) private readonly audit: AuditService
+    @Inject(AuditService) private readonly audit: AuditService,
+    @InjectModel('WaLabel') private readonly waLabels: Model<WaLabelRecord>,
+    @InjectModel('WaLabelChat') private readonly waLabelChats: Model<WaLabelChatRecord>
   ) {}
 
   private conversationScope(principal: Principal) { return accessibleBy(principal.ability, 'read').ofType('Conversation'); }
@@ -52,6 +58,8 @@ export class InboxService {
     const contact = await this.contacts.findOne({ _id: record.contactId, tenantId: record.tenantId }).lean();
     const identity = account ?? await this.accounts.findOne({ _id: record.accountId, tenantId: principal.tenantId })
       .select('phoneNumber ownJid ownLid').lean();
+    const waLabelIds = await this.waLabelChats.distinct('labelId', { tenantId: record.tenantId, accountId: record.accountId,
+      chatId: { $in: contactChatIds(contact ?? {}) } });
     const canReadCall = principal.ability.can('read', subject('Call', {
       tenantId: record.tenantId.toString(), accountId: record.accountId.toString()
     }));
@@ -69,7 +77,7 @@ export class InboxService {
       lastMessageType: record.lastMessageType, lastMessageDirection: record.lastMessageDirection,
       lastMessageStatus: record.lastMessageStatus ?? (record.lastMessageDirection === 'out' ? 'delivered' : undefined),
       unreadCount: record.unreadCount,
-      tags: contact?.tags ?? [] };
+      tags: contact?.tags ?? [], waLabelIds };
   }
 
   async list(principal: Principal, raw: unknown) {
@@ -94,6 +102,7 @@ export class InboxService {
       const taggedContacts = await this.contacts.find({ tenantId: principal.tenantId, tags: query.tag }).select('_id').lean();
       conditions.push({ contactId: { $in: taggedContacts.map(c => c._id) } });
     }
+    if (query.waLabel) conditions.push(await this.labeledConversations(principal, query.waLabel));
     if (query.q) {
       const escaped = query.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const pattern = new RegExp(escaped, 'i');
@@ -129,6 +138,27 @@ export class InboxService {
     const views = await Promise.all(selected.map(record => this.conversationView(record, principal, accountMap.get(record.accountId.toString()))));
     const last = selected.at(-1);
     return { items: views, nextCursor: records.length > query.limit && last ? `${activityAt(last).getTime()}_${last._id.toString()}` : null };
+  }
+
+  private async labeledConversations(principal: Principal, id: string): Promise<Record<string, unknown>> {
+    const label = await this.waLabels.findOne({ _id: id, tenantId: principal.tenantId, ...VISIBLE_LABEL }).lean();
+    if (!label) return { _id: { $in: [] } };
+    const chatIds = await this.waLabelChats.distinct('chatId', { tenantId: principal.tenantId,
+      accountId: label.accountId, labelId: label.labelId });
+    const phones = chatIds.flatMap(chatId => phoneFromJid(chatId) ?? []);
+    const contacts = await this.contacts.find({ tenantId: principal.tenantId, $or: [{ waId: { $in: chatIds } },
+      { lid: { $in: chatIds } }, { phoneE164: { $in: phones } }] }).select('_id').lean();
+    return { accountId: label.accountId, contactId: { $in: contacts.map(contact => contact._id) } };
+  }
+
+  async listWaLabels(principal: Principal): Promise<{ items: WaLabelView[] }> {
+    const accounts = await this.accounts.find({ tenantId: principal.tenantId }).select('_id').lean();
+    const readable = accounts.map(account => account._id).filter(id => principal.ability.can('read', subject('Conversation', {
+      tenantId: principal.tenantId, accountId: id.toString(), assignedUserId: principal.id })));
+    const labels = await this.waLabels.find({ tenantId: principal.tenantId, accountId: { $in: readable }, ...VISIBLE_LABEL })
+      .sort({ accountId: 1, order: 1, name: 1 }).lean();
+    return { items: labels.map(label => ({ _id: label._id.toString(), accountId: label.accountId.toString(),
+      labelId: label.labelId, name: label.name ?? '', color: label.color ?? 0 })) };
   }
 
   async getConversation(principal: Principal, id: string): Promise<ConversationDoc> {

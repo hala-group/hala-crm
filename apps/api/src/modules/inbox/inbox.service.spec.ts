@@ -3,7 +3,8 @@ import { type Model, Types } from 'mongoose';
 import { SYSTEM_ROLES, defineAbilityFor } from '@hala/shared';
 import { type Principal } from '../../common/auth.types.js';
 import { type WhatsAppAccountRecord } from '../whatsapp-accounts/account.schema.js';
-import { type ContactRecord, type ContactAvatarRecord, type ConversationRecord, type MessageRecord, type MediaRecord } from './inbox.schema.js';
+import { type ContactRecord, type ContactAvatarRecord, type ConversationRecord, type MessageRecord, type MediaRecord,
+  type WaLabelChatRecord, type WaLabelRecord } from './inbox.schema.js';
 import { type UserRecord } from '../users/user.schema.js';
 import { type RoleRecord } from '../roles/role.schema.js';
 import { type AccountMemberRecord } from '../whatsapp-accounts/account.schema.js';
@@ -47,7 +48,9 @@ function createService(overrides: {
     (overrides.members ?? {}) as Model<AccountMemberRecord>,
     (overrides.bus ?? { publish: vi.fn() }) as unknown as RedisBusService,
     (overrides.commands ?? {}) as unknown as AccountCommandService,
-    (overrides.audit ?? { record: vi.fn() }) as unknown as AuditService
+    (overrides.audit ?? { record: vi.fn() }) as unknown as AuditService,
+    {} as Model<WaLabelRecord>,
+    { distinct: async () => [] } as unknown as Model<WaLabelChatRecord>
   );
 }
 

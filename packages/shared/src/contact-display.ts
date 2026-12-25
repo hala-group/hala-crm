@@ -44,3 +44,16 @@ export function contactDisplayName(contact: ContactDisplayInput, account?: Conta
   if (contact.isGroup) return `مجموعة واتساب${digits ? ` · ${digits.slice(-4)}` : ''}`;
   return `رقم غير متاح${digits ? ` · معرّف ${digits.slice(-4)}` : ''}`;
 }
+
+/** The E.164 number inside a phone-based WhatsApp ID. LIDs and groups have none. */
+export function phoneFromJid(jid: string): string | undefined {
+  const match = /^([1-9][0-9]{5,15})@s\.whatsapp\.net$/.exec(jid);
+  return match ? `+${match[1]}` : undefined;
+}
+
+/** Every WhatsApp chat ID that can stand for this contact. */
+export function contactChatIds(contact: object): string[] {
+  const { waId, lid, phoneE164 } = contact as { waId?: unknown; lid?: unknown; phoneE164?: unknown };
+  const phone = typeof phoneE164 === 'string' ? `${phoneE164.replace(/^\+/, '')}@s.whatsapp.net` : undefined;
+  return [...new Set([waId, lid, phone].filter((id): id is string => typeof id === 'string' && id.length > 0))];
+}

@@ -458,4 +458,35 @@ describe('inbound persistence', () => {
     expect(message).toMatchObject({ text: 'Edited before arrival', editedAt: expect.any(Date) });
     expect(await connection.db!.collection('pending_message_mutations').countDocuments({ tenantId, accountId })).toBe(0);
   });
+
+  it('stores labels in any order, matches a chat by phone or LID, and leaves accounts under cleanup alone', async () => {
+    const db = connection.db!; const tenantId = new Types.ObjectId(); const id = new Types.ObjectId(); const cleaning = new Types.ObjectId();
+    await db.collection('whatsapp_accounts').insertMany([{ _id: id, tenantId }, { _id: cleaning, tenantId, cleanup: { state: 'queued' } }]);
+    const scope = { tenantId: tenantId.toString(), accountId: id.toString() };
+    const phone = '201007778888@s.whatsapp.net'; const lid = '55501234@lid';
+    const chat = (chatId: string, labeled: boolean) => processor.syncLabelChat({ ...scope, labelId: '7', chatId, labeled });
+    const sent = () => events.filter(event => event.type === 'conversation.labels' && event.accountId === id.toString());
+    // Membership arrives before the label, the contact and the conversation.
+    await chat(phone, true); await chat(phone, true);
+    await processor.syncLabel({ ...scope, label: { id: '7', name: 'عملاء جدد', color: 3, deleted: false } });
+    expect(sent()).toHaveLength(0);
+    expect(events).toContainEqual({ type: 'account.labels', ...scope });
+    await processor.process({ ...scope, waMessageId: 'labeled', waId: lid, lid, phoneE164: '+201007778888', isGroup: false,
+      direction: 'in', type: 'text', text: 'hi', timestamp: new Date() } as NormalizedInboundMessage);
+    expect(events.findLast(event => event.type === 'conversation.updated')).toMatchObject({ conversation: { waLabelIds: ['7'] } });
+    // Added by phone number, removed by LID.
+    await db.collection('contacts').updateOne({ tenantId, waId: lid }, { $set: { phoneE164: '+201007778888' } });
+    await chat(lid, false);
+    expect(sent().at(-1)).toMatchObject({ waLabelIds: [] });
+    expect(await db.collection('wa_label_chats').countDocuments({ accountId: id })).toBe(0);
+    await processor.syncLabel({ ...scope, label: { id: '7', deleted: true } });
+    expect(await db.collection('wa_labels').findOne({ accountId: id })).toMatchObject({ name: 'عملاء جدد', color: 3, deleted: true });
+    await processor.syncLabel({ ...scope, accountId: cleaning.toString(), label: { id: '1', name: 'x', deleted: false } });
+    await processor.syncLabelChat({ ...scope, accountId: cleaning.toString(), labelId: '1', chatId: phone, labeled: true });
+    expect(await db.collection('wa_labels').countDocuments({ accountId: cleaning })).toBe(0);
+    expect(await db.collection('wa_label_chats').countDocuments({ accountId: cleaning })).toBe(0);
+    await chat(lid, true);
+    await new MongoSessionRepository(connection).clearAuth({ id: id.toString(), tenantId: tenantId.toString() });
+    expect(await db.collection('wa_labels').countDocuments({ accountId: id }) + await db.collection('wa_label_chats').countDocuments({ accountId: id })).toBe(0);
+  });
 });

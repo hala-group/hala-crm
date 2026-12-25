@@ -1,5 +1,5 @@
 import makeWASocket, { areJidsSameUser, Browsers, BufferJSON, decryptPollVote, DisconnectReason, extractMessageContent, getHistoryMsg, jidNormalizedUser,
-  getKeyAuthor, makeCacheableSignalKeyStore, proto, type AnyMessageContent, type WASocket, type WAMessage, type WAMessageKey } from '@whiskeysockets/baileys';
+  getKeyAuthor, LabelAssociationType, makeCacheableSignalKeyStore, proto, type AnyMessageContent, type WASocket, type WAMessage, type WAMessageKey } from '@whiskeysockets/baileys';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
 import { type Connection, Types } from 'mongoose';
@@ -191,13 +191,14 @@ export class BaileysProvider implements WhatsAppProvider {
       return historyDownloads;
     };
     const version = await this.webVersion.resolve();
+    const keys = makeCacheableSignalKeyStore(state.keys, silentProtocolLogger);
     const socket = makeWASocket({
       ...(version ? { version } : {}),
       logger: protocolLogger((key, reason) => this.noteUndecryptable(account, key, reason, socket.user),
         (text, reason) => this.logger.warn(`WhatsApp protocol error for account ${account.id}: ${text}: ${reason}`)),
       auth: {
         creds: state.creds,
-        keys: makeCacheableSignalKeyStore(state.keys, silentProtocolLogger)
+        keys
       },
       browser: Browsers.ubuntu('Hala CRM'),
       syncFullHistory,
@@ -226,6 +227,30 @@ export class BaileysProvider implements WhatsAppProvider {
     const notify = (event: ProviderEvent): void => {
       track(emit(event).catch(() => this.logger.warn('Session event rejected')));
     };
+    // Labels change in order: adding a chat and then removing it must not be stored the other way round.
+    let labelWrites = Promise.resolve();
+    let labelsRejected = false;
+    const notifyLabel = (event: ProviderEvent): void => {
+      labelWrites = labelWrites.then(() => emit(event)).catch(() => {
+        labelsRejected = true;
+        this.logger.warn('Session event rejected');
+      });
+      track(labelWrites);
+    };
+    const importLabels = async (): Promise<void> => {
+      const accounts = this.connection?.db?.collection('whatsapp_accounts');
+      const scope = { _id: new Types.ObjectId(account.id), tenantId: new Types.ObjectId(account.tenantId) };
+      if (!accounts || await accounts.findOne({ ...scope, labelsImportedAt: { $exists: true } }, { projection: { _id: 1 } })) return;
+      labelsRejected = false;
+      // WhatsApp repeats existing labels only to a device with no saved position for this state.
+      await keys.set({ 'app-state-sync-version': { regular: null } });
+      await socket.resyncAppState(['regular'], false);
+      await labelWrites;
+      // Baileys resolves even when the sync fails, and saves a position only when it succeeds.
+      const saved = await keys.get('app-state-sync-version', ['regular']);
+      if (!saved['regular']?.version || labelsRejected || signal.aborted) throw new Error('Label import incomplete');
+      await accounts.updateOne(scope, { $set: { labelsImportedAt: new Date() } });
+    };
     const publishContact = (contact: { id?: string; lid?: string; phoneNumber?: string; name?: string; notify?: string }): void => {
       if (contact.id) notify({ type: 'wa.contact', accountId: account.id, tenantId: account.tenantId,
         contact: { id: contact.id, lid: contact.lid, jid: contact.phoneNumber, name: contact.name, notify: contact.notify } });
@@ -251,7 +276,7 @@ export class BaileysProvider implements WhatsAppProvider {
           void socket.resyncAppState(['critical_unblock_low'], false).catch(() => {
             this.contactSyncs.delete(socket);
             this.logger.warn(`WhatsApp saved contacts sync failed for account ${account.id}`);
-          });
+          }).then(importLabels).catch(() => this.logger.warn(`WhatsApp label import failed for account ${account.id}`));
         }
         void (async () => {
           try {
@@ -334,6 +359,16 @@ export class BaileysProvider implements WhatsAppProvider {
             ...readState });
         }
       }
+    });
+    socket.ev.on('labels.edit', label => {
+      notifyLabel({ type: 'wa.label', accountId: account.id, tenantId: account.tenantId, label: {
+        id: label.id, name: label.name ?? undefined, color: label.color ?? undefined, type: label.type,
+        order: label.orderIndex, active: label.isActive, deleted: Boolean(label.deleted) } });
+    });
+    socket.ev.on('labels.association', ({ association, type }) => {
+      if (association.type !== LabelAssociationType.Chat) return;
+      notifyLabel({ type: 'wa.label.chat', accountId: account.id, tenantId: account.tenantId, labelId: association.labelId,
+        chatId: jidNormalizedUser(association.chatId), labeled: type === 'add' });
     });
     socket.ev.on('lid-mapping.update', ({ lid, pn }) => {
       publishContact({ id: lid, lid, phoneNumber: pn });

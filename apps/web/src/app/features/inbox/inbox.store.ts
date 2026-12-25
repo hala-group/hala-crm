@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
-import { type ConversationView, type MessageSearchResultView } from '@hala/shared';
+import { type ConversationView, type MessageSearchResultView, type WaLabelView } from '@hala/shared';
 import { PermissionsStore } from '../../core/permissions.store';
 
 interface Page {
@@ -25,6 +25,8 @@ export const InboxStore = signalStore(
     filterTab: FilterTab;
     selectedTag: string | null;
     availableTags: string[];
+    waLabels: WaLabelView[];
+    selectedWaLabel: WaLabelView | null;
     messageSearchResults: MessageSearchResultView[];
     searchingMessages: boolean;
     messageSearchQuery: string;
@@ -40,6 +42,8 @@ export const InboxStore = signalStore(
     filterTab: 'all',
     selectedTag: null,
     availableTags: [],
+    waLabels: [],
+    selectedWaLabel: null,
     messageSearchResults: [],
     searchingMessages: false,
     messageSearchQuery: '',
@@ -55,6 +59,7 @@ export const InboxStore = signalStore(
         const cursor = store.cursor();
         const filterTab = store.filterTab();
         const selectedTag = store.selectedTag();
+        const selectedWaLabel = store.selectedWaLabel();
         patchState(store, { loading: true, error: null });
         try {
           let params = new HttpParams().set('limit', '50');
@@ -71,6 +76,7 @@ export const InboxStore = signalStore(
             params = params.set('status', 'open');
           }
           if (selectedTag) params = params.set('tag', selectedTag);
+          if (selectedWaLabel) params = params.set('waLabel', selectedWaLabel._id);
 
           const page = await firstValueFrom(http.get<Page>('/api/v1/conversations', { params }));
           if (requestId !== latestRequestId) return;
@@ -93,8 +99,11 @@ export const InboxStore = signalStore(
       },
       filter(accountId: string, q: string): void {
         latestRequestId++;
+        const label = store.selectedWaLabel();
         patchState(store, {
           accountId,
+          // A WhatsApp label belongs to one number, so it cannot filter another one.
+          selectedWaLabel: label && accountId && label.accountId !== accountId ? null : label,
           q,
           cursor: null,
           items: [],
@@ -121,6 +130,45 @@ export const InboxStore = signalStore(
           loading: true,
           error: null,
         });
+      },
+      setSelectedWaLabel(label: WaLabelView | null): void {
+        latestRequestId++;
+        patchState(store, {
+          selectedWaLabel: label,
+          cursor: null,
+          items: [],
+          loading: true,
+          error: null,
+        });
+      },
+      /** Returns true when the label being filtered by no longer exists, so the list must be loaded again. */
+      async loadWaLabels(): Promise<boolean> {
+        try {
+          const { items } = await firstValueFrom(
+            http.get<{ items: WaLabelView[] }>('/api/v1/whatsapp-labels'),
+          );
+          const waLabels = items ?? [];
+          const selected = store.selectedWaLabel();
+          const current = selected ? (waLabels.find((label) => label._id === selected._id) ?? null) : null;
+          patchState(store, { waLabels, selectedWaLabel: current });
+          return Boolean(selected && !current);
+        } catch {
+          return false; // Labels are extra detail; conversations work without them.
+        }
+      },
+      /** Returns true when the conversation now belongs in the filtered list but is not loaded. */
+      applyWaLabels(conversationId: string, accountId: string, waLabelIds: string[]): boolean {
+        const items = store.items();
+        const label = store.selectedWaLabel();
+        const matches = !label || (label.accountId === accountId && waLabelIds.includes(label.labelId));
+        const loaded = items.some((item) => item._id === conversationId);
+        if (loaded)
+          patchState(store, {
+            items: items.flatMap((item) =>
+              item._id !== conversationId ? [item] : matches ? [{ ...item, waLabelIds }] : [],
+            ),
+          });
+        return Boolean(label) && matches && !loaded;
       },
       async loadTags(): Promise<void> {
         try {
@@ -205,7 +253,19 @@ export const InboxStore = signalStore(
       select(id: string | null): void {
         patchState(store, { selectedId: id });
       },
-      apply(conversation: ConversationView): void {
+      apply(update: ConversationView): void {
+        // Some updates carry no tags or labels, so the known ones stay.
+        const known = store.items().find((item) => item._id === update._id);
+        const conversation: ConversationView = {
+          ...update,
+          tags: update.tags ?? known?.tags,
+          waLabelIds: update.waLabelIds ?? known?.waLabelIds,
+        };
+        const label = store.selectedWaLabel();
+        const matchesLabel =
+          !label ||
+          (label.accountId === conversation.accountId &&
+            (conversation.waLabelIds ?? []).includes(label.labelId));
         const tab = store.filterTab();
         const tag = store.selectedTag();
         const matchesStatus =
@@ -215,7 +275,7 @@ export const InboxStore = signalStore(
         const matchesTag = !tag || (conversation.tags ?? []).includes(tag);
 
         const remaining = store.items().filter((item) => item._id !== conversation._id);
-        if (matchesStatus && matchesUnread && matchesAssignee && matchesTag) {
+        if (matchesStatus && matchesUnread && matchesAssignee && matchesTag && matchesLabel) {
           patchState(store, {
             items: [conversation, ...remaining].sort((a, b) =>
               b.lastMessageAt.localeCompare(a.lastMessageAt),

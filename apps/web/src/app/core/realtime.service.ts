@@ -22,6 +22,9 @@ export class RealtimeService {
   private readonly callAlerts = inject(CallAlertsStore);
   private readonly callHistory = inject(CallHistoryStore);
   private socket?: Socket;
+  private labelRefresh?: ReturnType<typeof setTimeout>;
+  private labelsChanged = false;
+  private listStale = false;
   readonly typing = signal<{ conversationId: string; userId: string } | null>(null);
   readonly followUpAlerts = signal<{ id: string; followUpId: string; accountId: string; dueAt: string }[]>([]);
   readonly dailyFollowUpAlerts = signal<{ id: string; date: string; todayCount: number; overdueCount: number }[]>([]);
@@ -37,6 +40,7 @@ export class RealtimeService {
       });
       void this.accounts.load().catch(() => this.accounts.clear());
       this.inbox.clear(); this.messages.clear();
+      void this.inbox.loadWaLabels();
       this.callAlerts.clear();
       this.callHistory.clear();
     });
@@ -45,6 +49,10 @@ export class RealtimeService {
       void import('qrcode').then(({ default: QRCode }) => QRCode.toDataURL(event.qr)).then(image => this.accounts.showQr({ accountId: event.accountId, image }));
     });
     socket.on('conversation:updated', (conversation: ConversationView) => this.inbox.apply(conversation));
+    socket.on('conversation:labels', (event: { conversationId: string; accountId: string; waLabelIds: string[] }) => {
+      if (this.inbox.applyWaLabels(event.conversationId, event.accountId, event.waLabelIds)) this.scheduleLabelRefresh(false);
+    });
+    socket.on('account:labels', () => this.scheduleLabelRefresh(true));
     socket.on('message:new', (message: MessageView) => this.messages.upsert(message));
     socket.on('message:updated', (event: MessageView | { messageId: string; mediaId: string }) => {
       if ('messageId' in event) this.messages.mediaReady(event.messageId, event.mediaId);
@@ -79,9 +87,27 @@ export class RealtimeService {
     });
   }
 
+  /** Importing a number's labels sends many events at once, so they share one refresh. */
+  private scheduleLabelRefresh(labelsChanged: boolean): void {
+    this.labelsChanged ||= labelsChanged;
+    this.listStale ||= !labelsChanged;
+    this.labelRefresh ??= setTimeout(async () => {
+      const { labelsChanged, listStale } = this;
+      this.clearLabelRefresh();
+      const filterRemoved = labelsChanged && await this.inbox.loadWaLabels();
+      if (listStale || filterRemoved) await this.inbox.load();
+    }, 500);
+  }
+  private clearLabelRefresh(): void {
+    clearTimeout(this.labelRefresh);
+    this.labelRefresh = undefined;
+    this.labelsChanged = false;
+    this.listStale = false;
+  }
+
   dismissFollowUpAlert(id: string): void { this.followUpAlerts.update(alerts => alerts.filter(alert => alert.id !== id)); }
   dismissDailyFollowUpAlert(id: string): void { this.dailyFollowUpAlerts.update(alerts => alerts.filter(alert => alert.id !== id)); }
-  stop(): void { this.socket?.disconnect(); this.socket = undefined; this.callAlerts.clear(); this.callHistory.clear(); this.followUpAlerts.set([]); this.dailyFollowUpAlerts.set([]); }
+  stop(): void { this.clearLabelRefresh(); this.socket?.disconnect(); this.socket = undefined; this.callAlerts.clear(); this.callHistory.clear(); this.followUpAlerts.set([]); this.dailyFollowUpAlerts.set([]); }
   setTyping(conversationId: string, active: boolean): void {
     this.socket?.emit(active ? 'typing:start' : 'typing:stop', { conversationId });
   }

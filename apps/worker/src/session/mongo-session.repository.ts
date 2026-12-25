@@ -50,8 +50,12 @@ export class MongoSessionRepository implements SessionRepository {
     });
   }
   async clearAuth(account: ProviderAccount): Promise<void> {
-    await this.connection.collection('wa_auth_states').deleteMany({
-      tenantId: new Types.ObjectId(account.tenantId), accountId: new Types.ObjectId(account.id)
-    });
+    const scope = { tenantId: new Types.ObjectId(account.tenantId), accountId: new Types.ObjectId(account.id) };
+    await this.connection.collection('wa_auth_states').deleteMany(scope);
+    // Labels mirror the linked phone, and linking again sends them afresh, possibly from another phone.
+    await Promise.all([this.connection.collection('wa_labels').deleteMany(scope),
+      this.connection.collection('wa_label_chats').deleteMany(scope)]);
+    await this.connection.collection('whatsapp_accounts').updateOne({ _id: scope.accountId, tenantId: scope.tenantId },
+      { $unset: { labelsImportedAt: '' } });
   }
 }

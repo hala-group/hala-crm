@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { type Connection, Types } from 'mongoose';
 import sharp from 'sharp';
-import { contactDisplayName, normalizedInboundSchema, type DomainEvent, type MediaSource, type MessageMutation, type MessageView,
+import { contactChatIds, contactDisplayName, normalizedInboundSchema, phoneFromJid, type DomainEvent, type MediaSource, type MessageMutation, type MessageView,
   type NormalizedInboundMessage, type ProviderEvent } from '@hala/shared';
 import { type StorageDriver, type StoragePort } from '@hala/shared/storage';
 import { accountIdentity } from './contact-identity.js';
@@ -91,6 +91,50 @@ export class InboundProcessor {
     }
   }
 
+  async syncLabel(event: Omit<Extract<ProviderEvent, { type: 'wa.label' }>, 'type'>): Promise<void> {
+    const scope = { tenantId: new Types.ObjectId(event.tenantId), accountId: new Types.ObjectId(event.accountId) };
+    if (!await this.acceptsLabels(scope)) return;
+    const { id, name, deleted, ...details } = event.label;
+    const now = new Date();
+    // WhatsApp may leave the name out when deleting, and a deletion must outlive a late membership.
+    await this.deps.connection.db!.collection('wa_labels').updateOne({ ...scope, labelId: id }, {
+      $set: { deleted, updatedAt: now, ...(name?.trim() ? { name: name.trim() } : {}),
+        ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)) },
+      $setOnInsert: { createdAt: now }
+    }, { upsert: true });
+    await this.deps.publish({ type: 'account.labels', tenantId: event.tenantId, accountId: event.accountId });
+  }
+
+  async syncLabelChat(event: Omit<Extract<ProviderEvent, { type: 'wa.label.chat' }>, 'type'>): Promise<void> {
+    const scope = { tenantId: new Types.ObjectId(event.tenantId), accountId: new Types.ObjectId(event.accountId) };
+    if (!await this.acceptsLabels(scope)) return;
+    const db = this.deps.connection.db!;
+    const phone = phoneFromJid(event.chatId);
+    const contacts = await db.collection('contacts').find({ tenantId: scope.tenantId, $or: [{ waId: event.chatId }, { lid: event.chatId },
+      ...(phone ? [{ phoneE164: phone }] : [])] }).toArray();
+    // WhatsApp may add a chat by phone number and remove it by LID, so all IDs of the same person count as one chat.
+    const chatIds = [...new Set([event.chatId, ...contacts.flatMap(contact => contactChatIds(contact))])];
+    const memberships = db.collection('wa_label_chats');
+    if (event.labeled) {
+      await memberships.updateOne({ ...scope, labelId: event.labelId, chatId: event.chatId },
+        { $setOnInsert: { createdAt: new Date() } }, { upsert: true });
+    } else await memberships.deleteMany({ ...scope, labelId: event.labelId, chatId: { $in: chatIds } });
+    const conversations = await db.collection('conversations').find({ ...scope, contactId: { $in: contacts.map(contact => contact._id) } },
+      { projection: { _id: 1 } }).toArray();
+    if (!conversations.length) return;
+    const waLabelIds = await memberships.distinct('labelId', { ...scope, chatId: { $in: chatIds } }) as string[];
+    for (const conversation of conversations) {
+      await this.deps.publish({ type: 'conversation.labels', tenantId: event.tenantId, accountId: event.accountId,
+        conversationId: conversation._id.toString(), waLabelIds });
+    }
+  }
+
+  private async acceptsLabels(scope: { tenantId: Types.ObjectId; accountId: Types.ObjectId }): Promise<boolean> {
+    const account = await this.deps.connection.db!.collection('whatsapp_accounts').findOne(
+      { _id: scope.accountId, tenantId: scope.tenantId }, { projection: { cleanup: 1 } });
+    return Boolean(account && !account['cleanup']);
+  }
+
   async syncMessageReadState(event: { tenantId: string; accountId: string; waMessageId: string }): Promise<void> {
     const tenantId = new Types.ObjectId(event.tenantId);
     const accountId = new Types.ObjectId(event.accountId);
@@ -160,6 +204,8 @@ export class InboundProcessor {
       db.collection('messages').createIndex({ tenantId: 1, accountId: 1, waMessageId: 1 }, { unique: true }),
       db.collection('pending_message_mutations').createIndex({ tenantId: 1, accountId: 1, eventWaMessageId: 1 }, { unique: true }),
       db.collection('pending_message_mutations').createIndex({ tenantId: 1, accountId: 1, targetWaMessageId: 1 }),
+      db.collection('wa_labels').createIndex({ tenantId: 1, accountId: 1, labelId: 1 }, { unique: true }),
+      db.collection('wa_label_chats').createIndex({ tenantId: 1, accountId: 1, chatId: 1, labelId: 1 }, { unique: true }),
       db.collection('media').createIndex({ tenantId: 1, accountId: 1, messageId: 1 },
         { unique: true, partialFilterExpression: { messageId: { $type: 'objectId' } } })
     ]);
@@ -308,6 +354,8 @@ export class InboundProcessor {
           }, accountIdentity(account)),
           contactWaId: data.waId, status: latest?.['status'] ?? 'open', assignedUserId,
           tags: contact['tags'] ?? [],
+          waLabelIds: await db.collection('wa_label_chats').distinct('labelId', { tenantId, accountId,
+            chatId: { $in: contactChatIds(contact) } }) as string[],
           lastMessageAt: latest?.['lastMessageAt']?.toISOString() ?? data.timestamp.toISOString(),
           lastInteractionAt: latestContact?.['lastInteractionAt']?.toISOString(),
           lastMessagePreview: latest?.['lastMessagePreview'] ?? preview, lastMessageType: latest?.['lastMessageType'] ?? data.type,

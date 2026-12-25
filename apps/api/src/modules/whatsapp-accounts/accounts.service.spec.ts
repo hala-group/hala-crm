@@ -19,7 +19,7 @@ describe('WhatsApp account chat reset', () => {
       save: vi.fn(async () => { lifecycle.push('save-disconnected'); }) };
     const accounts = { findOne: vi.fn(async () => account),
       deleteOne: vi.fn(async () => { lifecycle.push('delete-account'); }),
-      db: { collection: vi.fn((name: string) => ({ deleteMany: vi.fn(async () => { lifecycle.push(`delete-${name}`); }) })) }
+      db: { collection: vi.fn((name: string) => ({ deleteMany: vi.fn(async () => { lifecycle.push(`delete-${name}`); }), updateOne: vi.fn() })) }
     } as unknown as Model<WhatsAppAccountRecord>;
     const conversations = { deleteMany: vi.fn(async () => { lifecycle.push('delete-conversations'); return { deletedCount: 3 }; })
     } as unknown as Model<Record<string, unknown>>;
@@ -58,6 +58,7 @@ describe('WhatsApp account chat reset', () => {
     expect(lifecycle.indexOf('delete-account')).toBeGreaterThan(lifecycle.indexOf('delete-messages'));
     expect(lifecycle).toContain('delete-calls');
     expect(lifecycle).toContain('delete-history_cursors');
+    expect(lifecycle).toEqual(expect.arrayContaining(['delete-wa_labels', 'delete-wa_label_chats']));
     expect(audit.record).toHaveBeenCalledWith(actorId.toString(), 'account.delete', 'WhatsAppAccount',
       accountId.toString(), { before: { label: 'Test', isDisabled: false }, after: null, conversations: 3, messages: 7, media: 1 });
   });
@@ -73,7 +74,8 @@ describe('WhatsApp account chat reset', () => {
     } as unknown as WhatsAppAccountRecord & { _id: Types.ObjectId; save: () => Promise<void> };
     const accounts = {
       findOne: vi.fn(async () => account),
-      db: { collection: vi.fn(() => ({ deleteMany: vi.fn(async () => { lifecycle.push('clear-cursors'); }) })) }
+      db: { collection: vi.fn((name: string) => ({ deleteMany: vi.fn(async () => { lifecycle.push(name === 'history_cursors' ? 'clear-cursors' : `delete-${name}`); }),
+        updateOne: vi.fn(async () => { lifecycle.push('forget-label-import'); }) })) }
     } as unknown as Model<WhatsAppAccountRecord>;
     const media = {
       countDocuments: vi.fn(async () => 0),
@@ -105,6 +107,7 @@ describe('WhatsApp account chat reset', () => {
     expect(lifecycle.indexOf('clear-credentials')).toBeGreaterThan(lifecycle.indexOf('lease-released'));
     expect(lifecycle.indexOf('delete-messages')).toBeGreaterThan(lifecycle.indexOf('clear-credentials'));
     expect(lifecycle.indexOf('save:connecting')).toBeGreaterThan(lifecycle.indexOf('clear-cursors'));
+    expect(lifecycle).toEqual(expect.arrayContaining(['delete-wa_labels', 'delete-wa_label_chats', 'forget-label-import']));
     expect(account.desiredState).toBe('connected');
     expect(commands.waitUntilStopped).toHaveBeenCalledWith(accountId.toString(), 15_000);
   });

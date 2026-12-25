@@ -19,6 +19,10 @@ export interface ProviderAccount { id: string; tenantId: string }
 export interface ProviderContact {
   id: string; lid?: string; jid?: string; name?: string; notify?: string;
 }
+/** A WhatsApp list or label. WhatsApp describes both with the same record. */
+export interface ProviderLabel {
+  id: string; name?: string; color?: number; type?: number; order?: number; active?: boolean; deleted: boolean;
+}
 export interface HistorySyncTarget {
   jid: string;
   oldestMessageId: string;
@@ -32,6 +36,8 @@ export type ProviderEvent =
   | { type: 'wa.contact'; accountId: string; tenantId: string; contact: ProviderContact;
       historyChat?: { timestamp: Date; unreadCount: number } }
   | { type: 'wa.chat.read_state'; accountId: string; tenantId: string; chatId: string; isUnread: boolean; unreadCount?: number }
+  | { type: 'wa.label'; accountId: string; tenantId: string; label: ProviderLabel }
+  | { type: 'wa.label.chat'; accountId: string; tenantId: string; labelId: string; chatId: string; labeled: boolean }
   | { type: 'wa.message.status'; accountId: string; tenantId: string; waMessageId: string; status: 'sent' | 'delivered' | 'read' | 'failed' }
   | ProviderCallEvent;
 export interface ProviderCallEvent {

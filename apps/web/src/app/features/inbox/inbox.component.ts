@@ -14,7 +14,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { contactPhoneNumber, followUpCreateSchema, subject, type CallView, type ConversationView, type EmailMessageView,
-  type FollowUpView, type MessageSearchResultView, type MessageView } from '@hala/shared';
+  type FollowUpView, type MessageSearchResultView, type MessageView, type WaLabelView } from '@hala/shared';
 import { InboxStore, type FilterTab } from './inbox.store';
 import { CallHistoryStore } from './call-history.store';
 import { MessagesStore } from './messages.store';
@@ -59,6 +59,10 @@ function fallbackAccountColor(id: string): string {
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return colors[(hash >>> 0) % colors.length]!;
 }
+
+/** WhatsApp numbers its label colours from 0 to 19. These are close matches, not official values. */
+const WA_LABEL_COLORS = ['#ff9485', '#64c4ff', '#ffd429', '#dfaef0', '#99b6c1', '#55ccb3', '#ff9dff', '#d3a91d', '#6d7cce', '#d7e752',
+  '#00d0e2', '#ffc5c7', '#93ceac', '#f74848', '#00a0f2', '#83e422', '#ffaf04', '#b5ebff', '#9ba6ff', '#9368cf'];
 
 export function getTagColor(tag: string): { bg: string; text: string; border: string } {
   const palettes = [
@@ -195,7 +199,7 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
             <button
               type="button"
               class="tab-chip"
-              [class.active]="inbox.filterTab() === 'all' && !inbox.selectedTag()"
+              [class.active]="inbox.filterTab() === 'all' && !inbox.selectedTag() && !inbox.selectedWaLabel()"
               (click)="onSelectTab('all')"
             >
               الكل
@@ -242,7 +246,29 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
                 </div>
               </details>
             }
+            @if (filterLabels().length > 0) {
+              <details #labelFilterDetails class="tag-filter-dropdown">
+                <summary class="tab-chip tag-chip-trigger" [class.active]="!!inbox.selectedWaLabel()">قوائم واتساب ▾</summary>
+                <div class="tag-dropdown-backdrop" (click)="labelFilterDetails.open = false"></div>
+                <div class="tag-filter-menu">
+                  <button type="button" (click)="onSelectWaLabel(null); labelFilterDetails.open = false">كل القوائم</button>
+                  @for (label of filterLabels(); track label._id) {
+                    <button type="button" (click)="onSelectWaLabel(label); labelFilterDetails.open = false">
+                      <span class="color-dot" [style.background]="waLabelColor(label)"></span>
+                      <span dir="auto">{{ label.name }}</span>
+                      @if (!accountId() && accounts.accounts().length > 1) { <small>{{ accountLabel(label.accountId) }}</small> }
+                    </button>
+                  }
+                </div>
+              </details>
+            }
           </div>
+          @if (inbox.selectedWaLabel(); as label) {
+            <div class="active-tag-banner">
+              <span>قائمة واتساب: <strong dir="auto">{{ label.name }}</strong></span>
+              <button type="button" (click)="onSelectWaLabel(null)" aria-label="إلغاء التصفية بقائمة واتساب">✕ إلغاء</button>
+            </div>
+          }
           @if (inbox.selectedTag()) {
             <div class="active-tag-banner">
               <span>تصفية بالوسم: <strong>{{ inbox.selectedTag() }}</strong></span>
@@ -351,6 +377,14 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
                       <span>{{ conversationPreviewWithCalls(item) }}</span>
                     </span>
                     <span class="conversation-bottom-meta">
+                      @let labels = labelsOf(item);
+                      @if (labels.length > 0) {
+                        <span class="wa-label-dots" role="img" [title]="labelNames(labels)" [attr.aria-label]="'قوائم واتساب: ' + labelNames(labels)">
+                          @for (label of labels.slice(0, 4); track label._id) {
+                            <span class="color-dot" [style.background]="waLabelColor(label)"></span>
+                          }
+                        </span>
+                      }
                       @if (item.tags && item.tags.length > 0) {
                         <span class="conversation-tags">
                           @for (tag of item.tags.slice(0, 2); track tag) {
@@ -1155,6 +1189,19 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
               }
             </div>
 
+            @let contactLabels = labelsOf(conversation);
+            @if (contactLabels.length > 0) {
+              <section class="details-section tags-section">
+                <h4>قوائم واتساب</h4>
+                <div class="tags-container">
+                  @for (label of contactLabels; track label._id) {
+                    <span class="tag-badge wa-label-badge"><span class="color-dot" [style.background]="waLabelColor(label)"></span><span dir="auto">{{ label.name }}</span></span>
+                  }
+                </div>
+                <p class="no-tags-hint">تُعدَّل من تطبيق واتساب على الهاتف.</p>
+              </section>
+            }
+
             <section class="details-section email-address-section">
               <h4>عناوين البريد الإلكتروني</h4>
               @if (contactEmails().length) {
@@ -1589,6 +1636,9 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
         border-radius: 50%;
         display: inline-block;
       }
+      .tag-filter-menu small { margin-inline-start: auto; color: #64748b; font-size: 0.7rem; }
+      .wa-label-dots { display: inline-flex; gap: 0.15rem; flex: none; }
+      .tag-badge.wa-label-badge { background: #fff; color: #1e293b; border-color: #cbd5e1; }
       .active-tag-banner {
         display: flex;
         align-items: center;
@@ -3644,6 +3694,7 @@ export class InboxComponent implements OnInit {
     this.destroyRef.onDestroy(() => this.clearEmailRefresh());
     void this.inbox.load();
     void this.inbox.loadTags();
+    void this.inbox.loadWaLabels();
     if (this.permissions.can('calls:read')) void this.calls.load();
     if (this.permissions.can('users:read')) void this.usersStore.load().catch(() => {});
     if (this.permissions.can('emails:read')) {
@@ -3755,6 +3806,30 @@ export class InboxComponent implements OnInit {
   onSelectTag(tag: string | null): void {
     this.inbox.setSelectedTag(tag);
     void this.inbox.load(true);
+  }
+
+  protected readonly filterLabels = computed(() => {
+    const accountId = this.accountId();
+    return this.inbox.waLabels().filter((label) => !accountId || label.accountId === accountId);
+  });
+
+  onSelectWaLabel(label: WaLabelView | null): void {
+    this.inbox.setSelectedWaLabel(label);
+    void this.inbox.load(true);
+  }
+
+  labelsOf(conversation: ConversationView): WaLabelView[] {
+    const ids = conversation.waLabelIds;
+    if (!ids?.length) return [];
+    return this.inbox.waLabels().filter((label) => label.accountId === conversation.accountId && ids.includes(label.labelId));
+  }
+
+  labelNames(labels: WaLabelView[]): string {
+    return labels.map((label) => label.name).join('، ');
+  }
+
+  waLabelColor(label: WaLabelView): string {
+    return WA_LABEL_COLORS[label.color] ?? WA_LABEL_COLORS[0]!;
   }
 
   tagColor(tag: string) {

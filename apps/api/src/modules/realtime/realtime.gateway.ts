@@ -49,7 +49,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnModuleDestroy {
       else if (event.type === 'call.incoming' || event.type === 'call.missed') return this.broadcastCall(event);
       else if (event.type === 'followup.reminder') return this.broadcastFollowUpReminder(event);
       else if (event.type === 'followup.daily_summary') return this.broadcastFollowUpSummary(event);
-      else if (event.type === 'contact.interaction') return this.broadcastContactInteraction(event);
+      else if (event.type === 'contact.interaction' || event.type === 'conversation.labels') return this.broadcastConversationDetail(event);
+      else if (event.type === 'account.labels') this.server?.local.to(`account:${event.accountId}`).emit('account:labels', { accountId: event.accountId });
       else if (event.type === 'message.created') {
         void this.messagePush.deliver(event);
         return this.broadcastDomainEvent(event);
@@ -197,7 +198,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnModuleDestroy {
     }
   }
 
-  private async broadcastContactInteraction(event: Extract<DomainEvent, { type: 'contact.interaction' }>): Promise<void> {
+  private async broadcastConversationDetail(event: Extract<DomainEvent, { type: 'contact.interaction' | 'conversation.labels' }>): Promise<void> {
     if (!this.server) return;
     for (const client of this.server.sockets.values()) {
       if (client.data['tenantId'] !== event.tenantId || !client.rooms.has(`account:${event.accountId}`)) continue;
@@ -206,7 +207,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnModuleDestroy {
       const visible = await runInTenant(event.tenantId, async () => this.conversations.exists({ $and: [
         { _id: event.conversationId, accountId: event.accountId }, accessibleBy(ability, 'read').ofType('Conversation')
       ] }));
-      if (visible) client.emit('contact:interaction', event);
+      if (visible) client.emit(event.type === 'conversation.labels' ? 'conversation:labels' : 'contact:interaction', event);
     }
   }
 

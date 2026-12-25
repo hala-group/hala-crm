@@ -130,6 +130,15 @@ export class AccountsService {
     return this.view(account);
   }
 
+  /** Removes the saved WhatsApp link and what only mirrors the linked phone. Linking again rebuilds it. */
+  private async forgetLink(account: { _id: Types.ObjectId; tenantId: Types.ObjectId }): Promise<void> {
+    const scope = { tenantId: account.tenantId, accountId: account._id };
+    const db = this.accounts.db;
+    await this.authStates.deleteMany(scope);
+    await Promise.all([db.collection('wa_labels').deleteMany(scope), db.collection('wa_label_chats').deleteMany(scope)]);
+    await db.collection('whatsapp_accounts').updateOne({ _id: account._id, tenantId: account.tenantId }, { $unset: { labelsImportedAt: '' } });
+  }
+
   async setConnection(principal: Principal, id: string, operation: 'connect' | 'disconnect' | 'logout') {
     const account = await this.get(principal, id, 'connect');
     this.assertNotCleaning(account);
@@ -143,7 +152,7 @@ export class AccountsService {
       await this.commands.send({ type: operation, accountId: id, tenantId: principal.tenantId });
       if (operation === 'logout') {
         if (!(await this.commands.waitUntilStopped(id, 15_000))) throw new ConflictException('Account session is still stopping');
-        await this.authStates.deleteMany({ tenantId: account.tenantId, accountId: account._id });
+        await this.forgetLink(account);
       }
     }
     await this.audit.record(principal.id, `account.${operation}`, 'WhatsAppAccount', id);
@@ -175,7 +184,7 @@ export class AccountsService {
     await account.save();
     await this.commands.send({ type: 'logout', accountId: id, tenantId: principal.tenantId });
     if (!(await this.commands.waitUntilStopped(id, 15_000))) throw new ConflictException('Account session is still stopping');
-    await this.authStates.deleteMany({ tenantId: account.tenantId, accountId: account._id });
+    await this.forgetLink(account);
 
     const mediaCount = await cleanupMedia(this.media, this.storage, { tenantId, accountId: account._id },
       account.cleanup?.totalMedia, progress);
@@ -229,7 +238,7 @@ export class AccountsService {
     const affected = await this.members.find({ accountId: account._id }).lean();
     const accountLabel = account.label;
     await this.members.deleteMany(dataScope);
-    await this.authStates.deleteMany(dataScope);
+    await this.forgetLink(account);
     for (const member of affected) await this.access.invalidate(principal.tenantId, member.userId.toString(), id);
     await this.audit.record(principal.id, 'account.delete', 'WhatsAppAccount', id,
       { before: { label: accountLabel, isDisabled: Boolean(account.isDisabled) }, after: null,

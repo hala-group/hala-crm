@@ -20,6 +20,13 @@ export class InboxController {
     return this.inbox.getTags(request.principal);
   }
 
+  @Get('whatsapp-labels')
+  @CheckPolicy('conversations:read')
+  @ApiOperation({ summary: 'List WhatsApp lists and labels of the numbers whose conversations the user can read' })
+  waLabels(@Req() request: AuthenticatedRequest) {
+    return this.inbox.listWaLabels(request.principal);
+  }
+
   @Get('messages/search')
   @CheckPolicy('conversations:read')
   @ApiOperation({ summary: 'Search messages by text content' })
