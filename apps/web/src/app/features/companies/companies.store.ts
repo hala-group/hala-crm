@@ -1,10 +1,10 @@
 import { inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { HttpErrorResponse } from '@angular/common/http';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 import { type CompanyAssigneeView, type CompanyImportCommitInput, type CompanyImportPreviewView,
   type CompanyListView, type CompanyView } from '@hala/shared';
+import { ApiError } from '../../core/api.interceptor';
 
 export interface CompanyHeaderPreview { headers: string[]; sampleRows: Array<{ rowNumber: number; cells: string[] }> }
 export interface CompanyFilters { q: string; country: string; owner: '' | 'me' | 'unassigned' }
@@ -91,8 +91,8 @@ export const CompaniesStore = signalStore(
         patchState(store, { importPreview: preview, conflictRowNumber: null });
         await loadList();
       } catch (error) {
-        const body = error instanceof HttpErrorResponse && typeof error.error === 'object' && error.error !== null
-          ? error.error as { message?: string | string[]; batchStatus?: string; rowNumber?: number } : undefined;
+        const body = error instanceof ApiError && typeof error.body === 'object' && error.body !== null
+          ? error.body as { message?: string | string[]; batchStatus?: string; rowNumber?: number } : undefined;
         const message = Array.isArray(body?.message) ? body.message.join('، ') : body?.message;
         const importPreview = body?.batchStatus === 'processing' && store.importPreview()
           ? { ...store.importPreview()!, status: 'processing' as const } : store.importPreview();

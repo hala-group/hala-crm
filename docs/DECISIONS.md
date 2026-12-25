@@ -374,3 +374,11 @@
 - Follow-ups shows counts on the tabs instead of separate cards, and leaves the daily summary out of the page's alerts because it pops up on its own. Editing and history are collapsed inside each card.
 - Follow-up tab counts cover every follow-up the user can see, matching the lists. They used to count only the user's own, so an owner saw a different number from the list. The daily summary stays personal.
 - Dates and numbers on both pages use Latin digits. The Arabic-Indic zero looked like a dot.
+
+### Calmer companies page (2026-12-25)
+
+- At the user's request, the companies page follows the reports and follow-ups style. The API, permissions and import rules are unchanged.
+- The list comes first. Import opens from a button as three steps: file, columns, review. Known column titles are suggested and stay editable.
+- Import rows are grouped into new, needs review and invalid, shown 50 at a time without virtual scrolling: a file has at most 500 rows, and rows differ in height when a comparison is open, which fixed-height virtual scrolling cannot show correctly.
+- Employees are picked with checkboxes instead of a multi-select list. Bulk assignment appears only after selecting companies. The number and country filters appear only when there is more than one choice.
+- Refresh keeps the current filters and page. Resuming an interrupted import no longer asks for employees, because the saved assignment is used.

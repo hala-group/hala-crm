@@ -5,7 +5,7 @@ import { from, switchMap } from 'rxjs';
 import { AuthStore } from './auth.store';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly body?: unknown) {
     super(message);
     this.name = 'ApiError';
   }
@@ -32,7 +32,7 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
           typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string'
             ? body.message
             : error.message;
-        return throwError(() => new ApiError(error.status, message));
+        return throwError(() => new ApiError(error.status, message, body));
       }
       return throwError(() => error);
     })
