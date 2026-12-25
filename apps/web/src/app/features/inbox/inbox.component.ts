@@ -22,6 +22,7 @@ import { MediaPreviewComponent } from './media-preview.component';
 import { AccountsStore } from '../accounts/accounts.store';
 import { ComposerComponent } from './composer.component';
 import { ContactAvatarComponent } from './contact-avatar.component';
+import { ConversationTabsComponent } from '../../layout/conversation-tabs.component';
 import { EmojiPickerComponent } from './emoji-picker.component';
 import { ComposerStore } from './composer.store';
 import { PermissionsStore } from '../../core/permissions.store';
@@ -75,7 +76,7 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
 
 @Component({
   selector: 'hala-inbox',
-  imports: [ScrollingModule, FormField, MediaPreviewComponent, ComposerComponent, ContactAvatarComponent, EmojiPickerComponent, DatePipe],
+  imports: [ScrollingModule, FormField, MediaPreviewComponent, ComposerComponent, ContactAvatarComponent, ConversationTabsComponent, EmojiPickerComponent, DatePipe],
   host: {
     '(document:click)': 'onDocumentClick($event)',
     '(document:keydown.escape)': 'onEscape()',
@@ -85,7 +86,8 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
       <aside class="inbox-list">
         <div class="list-toolbar">
         <div class="list-header">
-          <h2>البريد الوارد</h2>
+          <h2 class="visually-hidden">المحادثات</h2>
+          <hala-conversation-tabs />
         </div>
         <button class="new-chat-toggle" type="button" aria-label="محادثة جديدة" title="محادثة جديدة" [attr.aria-expanded]="showNewChat()" aria-controls="new-chat-panel" (click)="showNewChat.set(!showNewChat())">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11v8a2 2 0 0 1-2 2H5l-4 2V5a2 2 0 0 1 2-2h10M19 1v8M15 5h8" /></svg>
@@ -1413,10 +1415,6 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
         grid-column: 1;
         grid-row: 1;
         background: var(--wa-header);
-      }
-      .list-header h2 {
-        margin: 0;
-        font-size: 1.12rem;
       }
       .new-chat-toggle {
         grid-column: 2;
@@ -3180,7 +3178,6 @@ export function getTagColor(tag: string): { bg: string; text: string; border: st
         .list-header {
           min-height: 2.75rem;
         }
-        .list-header h2 { font-size: 1rem; }
         .list-toolbar { gap: .35rem .5rem; padding: .35rem .6rem .5rem; }
         .list-toolbar > .filter-select, .list-toolbar:has(.search-messages-toggle) > .filter-select { grid-row: 1; grid-column: 2; justify-self: end; }
         .filter-select summary { justify-content: center; width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: .4rem; border-radius: 50%; gap: .25rem; }

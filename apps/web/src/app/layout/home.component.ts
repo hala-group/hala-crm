@@ -1,23 +1,25 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { NgOptimizedImage, NgTemplateOutlet } from '@angular/common';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthStore } from '../core/auth.store';
 import { PermissionsStore } from '../core/permissions.store';
-import { HasPermissionDirective } from '../shared/has-permission.directive';
 import { CallAlertsStore } from '../core/call-alerts.store';
 import { RealtimeService } from '../core/realtime.service';
-import { canOpenEmailPage } from '../core/permission.guard';
+import { canManageAccounts, canOpenSettings } from '../core/permission.guard';
+import { AccountsStore } from '../features/accounts/accounts.store';
+import { navigationSection, numberNeedsAttention } from './navigation';
 import { NavigationIconComponent } from './navigation-icon.component';
 
 @Component({
   selector: 'hala-home',
-  imports: [NgOptimizedImage, NgTemplateOutlet, RouterLink, RouterLinkActive, RouterOutlet, HasPermissionDirective, NavigationIconComponent],
+  imports: [NgOptimizedImage, NgTemplateOutlet, RouterLink, RouterLinkActive, RouterOutlet, NavigationIconComponent],
   host: { '(window:resize)': 'closeNavigationOnDesktop()' },
   template: `
     <div class="shell">
       <header class="mobile-header">
         <button type="button" class="mobile-menu-button" aria-label="فتح قائمة التنقل" aria-controls="mobile-navigation" [attr.aria-expanded]="navigationOpen()" (click)="openNavigation()">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          @if (numberAlert()) { <span class="alert-dot" aria-hidden="true"></span> }
         </button>
         <a class="brand" routerLink="/" aria-label="Hala CRM">
           <img ngSrc="/assets/imgs/logo.webp" width="44" height="44" alt="" />
@@ -25,30 +27,23 @@ import { NavigationIconComponent } from './navigation-icon.component';
         </a>
       </header>
         <ng-template #navigationLinks>
-          <a routerLink="/dashboard" routerLinkActive="active"><hala-navigation-icon name="home" />الرئيسية</a>
           @if (permissions.can('conversations:read') || permissions.can('conversations:read_all')) {
-            <a routerLink="/inbox" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: false }"><hala-navigation-icon name="inbox" />المحادثات</a>
+            <a routerLink="/inbox" [class.active]="section() === 'conversations'" [attr.aria-current]="section() === 'conversations' ? 'page' : null"><hala-navigation-icon name="inbox" />المحادثات</a>
+          } @else if (permissions.can('calls:read')) {
+            <a routerLink="/calls" [class.active]="section() === 'conversations'" [attr.aria-current]="section() === 'conversations' ? 'page' : null"><hala-navigation-icon name="calls" />المكالمات</a>
           }
-          <a routerLink="/users" routerLinkActive="active" *halaHasPermission="'users:read'"><hala-navigation-icon name="users" />المستخدمون</a>
-          @if (permissions.can('accounts:create') || permissions.can('accounts:update') || permissions.can('accounts:delete') ||
-            permissions.can('accounts:connect') || permissions.can('accounts:members')) {
-            <a routerLink="/accounts" routerLinkActive="active"><hala-navigation-icon name="accounts" />إدارة الأرقام</a>
-          }
-          <a routerLink="/calls" routerLinkActive="active" *halaHasPermission="'calls:read'"><hala-navigation-icon name="calls" />المكالمات</a>
           @if (permissions.feature('follow-ups') && (permissions.can('followups:read') || permissions.can('followups:read_all'))) {
-            <a routerLink="/follow-ups" routerLinkActive="active"><hala-navigation-icon name="followups" />المتابعات</a>
+            <a routerLink="/follow-ups" [class.active]="section() === 'follow-ups'" [attr.aria-current]="section() === 'follow-ups' ? 'page' : null"><hala-navigation-icon name="followups" />المتابعات</a>
           }
           @if (permissions.feature('companies-import') && (permissions.can('companies:read') || permissions.can('companies:read_all'))) {
-            <a routerLink="/companies" routerLinkActive="active"><hala-navigation-icon name="companies" />الشركات</a>
+            <a routerLink="/companies" [class.active]="section() === 'companies'" [attr.aria-current]="section() === 'companies' ? 'page' : null"><hala-navigation-icon name="companies" />الشركات</a>
           }
           @if (permissions.feature('reports') && permissions.can('reports:read')) {
-            <a routerLink="/reports" routerLinkActive="active"><hala-navigation-icon name="reports" />التقارير</a>
+            <a routerLink="/reports" [class.active]="section() === 'reports'" [attr.aria-current]="section() === 'reports' ? 'page' : null"><hala-navigation-icon name="reports" />التقارير</a>
           }
-          @if (canOpenEmailPage(permissions)) {
-            <a routerLink="/emails" routerLinkActive="active"><hala-navigation-icon name="email" />البريد</a>
+          @if (canOpenSettings(permissions)) {
+            <a routerLink="/settings" [class.active]="section() === 'settings'" [attr.aria-current]="section() === 'settings' ? 'page' : null"><hala-navigation-icon name="settings" />الإعدادات@if (numberAlert()) { <span class="alert-dot" role="img" aria-label="يوجد رقم منقطع"></span> }</a>
           }
-          <a routerLink="/roles" routerLinkActive="active" *halaHasPermission="'roles:read'"><hala-navigation-icon name="roles" />الأدوار والصلاحيات</a>
-          <a routerLink="/audit" routerLinkActive="active" *halaHasPermission="'audit:read'"><hala-navigation-icon name="audit" />سجل التدقيق</a>
         </ng-template>
       <aside class="sidebar">
         <a class="brand sidebar-brand" routerLink="/" aria-label="Hala CRM">
@@ -121,7 +116,7 @@ import { NavigationIconComponent } from './navigation-icon.component';
     nav a { display: flex; align-items: center; gap: .8rem; text-decoration: none; font-weight: 500; font-size: .95rem; border: 1px solid transparent; }
     .sidebar-nav a { padding: .75rem .85rem; color: #d2f5e7; border-radius: .7rem; }
     @media (max-height: 900px) { .sidebar { gap: .6rem; padding-block: .8rem; } .sidebar-brand { padding-block-end: .7rem; } .sidebar-nav { gap: .1rem; } .sidebar-nav a { padding-block: .5rem; } }
-    .sidebar-nav a:hover { color: white; background: #ffffff17; }
+    @media (hover: hover) { .sidebar-nav a:hover { color: white; background: #ffffff17; } .drawer-nav a:hover { background: #f5faf8; } }
     .sidebar-nav a.active { color: white; background: #00876d; border-color: #ffffff30; font-weight: 700; }
     .user-nav { margin-block-start: auto; display: grid; gap: .7rem; border-block-start: 1px solid #ffffff25; padding-block-start: 1rem; }
     .profile-link { display: flex; align-items: center; gap: .5rem; text-decoration: none; color: inherit; padding: .5rem; border-radius: .7rem; background: #1c5247; border: 1px solid #286d5e; flex-wrap: wrap; }
@@ -141,9 +136,12 @@ import { NavigationIconComponent } from './navigation-icon.component';
     .drawer-profile small { margin-block-start: .2rem; color: #667781; }
     .drawer-nav { display: grid; gap: .25rem; }
     .drawer-nav a { padding: .75rem 1rem; border-radius: .65rem; color: #19342e; }
-    .drawer-nav a:hover, .drawer-nav a.active { color: #005c4b; background: #eef6f2; }
+    .drawer-nav a.active { color: #005c4b; background: #e3f1eb; font-weight: 700; }
+    nav .alert-dot { margin-inline-start: auto; }
+    .alert-dot { width: .6rem; height: .6rem; border-radius: 50%; background: #e5484d; }
+    .mobile-menu-button .alert-dot { position: absolute; inset-block-start: -.2rem; inset-inline-end: -.2rem; border: 2px solid #123e35; box-sizing: content-box; }
     .drawer-logout { width: 100%; margin-block-start: 1.25rem; min-height: 2.75rem; background: #fff; color: #a02626; border: 1px solid #eed4d4; border-radius: .65rem; cursor: pointer; }
-    .mobile-menu-button { display: grid; place-items: center; flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; padding: 0; border: 1px solid #286d5e; border-radius: .6rem; background: #1c5247; color: white; cursor: pointer; }
+    .mobile-menu-button { position: relative; display: grid; place-items: center; flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; padding: 0; border: 1px solid #286d5e; border-radius: .6rem; background: #1c5247; color: white; cursor: pointer; }
     .mobile-header { position: relative; z-index: 50; align-items: center; justify-content: space-between; gap: .65rem; height: var(--shell-header-height); padding: .5rem .75rem; background: #123e35; color: white; }
     .call-push-error { margin: .5rem 1rem; color: #a02626; }
     .call-alerts { position: fixed; z-index: 100; inset-block-start: 5.5rem; inset-inline-start: 1rem; display: grid; gap: .5rem; max-width: min(22rem, calc(100vw - 2rem)); }
@@ -171,7 +169,11 @@ export class HomeComponent {
   readonly permissions = inject(PermissionsStore);
   readonly callAlerts = inject(CallAlertsStore);
   readonly realtime = inject(RealtimeService);
-  readonly canOpenEmailPage = canOpenEmailPage;
+  readonly canOpenSettings = canOpenSettings;
+  private readonly accounts = inject(AccountsStore);
+  private readonly router = inject(Router);
+  readonly section = computed(() => navigationSection(this.router.lastSuccessfulNavigation()?.finalUrl?.toString() ?? ''));
+  readonly numberAlert = computed(() => canManageAccounts(this.permissions) && this.accounts.accounts().some(numberNeedsAttention));
   readonly navigationOpen = signal(false);
   private readonly navigationDialog = viewChild<ElementRef<HTMLDialogElement>>('navigationDialog');
 

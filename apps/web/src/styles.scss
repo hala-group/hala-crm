@@ -38,6 +38,38 @@ select,
 option {
   font: inherit;
 }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.section-tabs {
+  display: inline-flex;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 0.65rem;
+  background: #e1e8e5;
+}
+.section-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.35rem;
+  padding: 0.2rem 0.85rem;
+  border-radius: 0.5rem;
+  color: #48615a;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.section-tabs a.active {
+  background: #fff;
+  color: #005c4b;
+  box-shadow: 0 1px 3px #123e3526;
+}
 .page {
   display: grid;
   gap: 1.5rem;

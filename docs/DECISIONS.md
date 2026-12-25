@@ -354,3 +354,13 @@
 - Baileys errors other than failed decryption are logged with their description and reason only, never with message content.
 - Unreadable messages are logged with their chat type and reason, after 20 seconds, and only when the message is not already stored.
 - Starting a chat from a phone number reuses the contact WhatsApp knows by LID, so replies and first outreach share one conversation. Existing duplicate contacts are not merged.
+
+### Shorter main menu (2026-12-25)
+
+- At the user's request, the main menu keeps five daily-work entries: conversations, follow-ups, companies, reports and settings. The same permission-filtered list serves the desktop sidebar and the mobile drawer.
+- Calls becomes a tab beside conversations. A user who can read calls but not conversations gets calls as a menu entry instead.
+- A new `/settings` page lists number management, team (users and roles as two tabs), email and the audit log. It shows only the sections a user may open, and the menu entry is hidden when there are none. Those pages get a link back to settings.
+- Home leaves the menu because its cards repeat it. `/dashboard` stays as the landing page for users who cannot open the inbox.
+- Every existing URL, route guard and permission is unchanged; the API still enforces access.
+- People who manage numbers see a red dot on settings when a number that should be connected is disconnected, logged out or in error. Numbers that were disabled or disconnected on purpose do not trigger it.
+- Hover styling applies only to devices that can hover, and differs from the current-page styling, so a past touch no longer looks like a second selected page.

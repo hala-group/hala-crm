@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { canOpenEmailPage } from '../../core/permission.guard';
+import { canManageAccounts, canOpenEmailPage } from '../../core/permission.guard';
 import { PermissionsStore } from '../../core/permissions.store';
 import { NavigationIconComponent } from '../../layout/navigation-icon.component';
 
@@ -31,8 +31,7 @@ import { NavigationIconComponent } from '../../layout/navigation-icon.component'
             <span>اعرض المحادثات والرسائل الواردة والصادرة.</span>
           </a>
         }
-        @if (permissions.can('accounts:create') || permissions.can('accounts:update') || permissions.can('accounts:delete') ||
-          permissions.can('accounts:connect') || permissions.can('accounts:members')) {
+        @if (canManageAccounts(permissions)) {
           <a class="card" routerLink="/accounts">
             <span class="icon-wrap" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg></span>
             <strong>أرقام واتساب</strong>
@@ -113,6 +112,7 @@ import { NavigationIconComponent } from '../../layout/navigation-icon.component'
 })
 export class HomeDashboardComponent {
   readonly permissions = inject(PermissionsStore);
+  readonly canManageAccounts = canManageAccounts;
   readonly canOpenEmailPage = canOpenEmailPage;
   hasNumber(): boolean {
     const me = this.permissions.me();

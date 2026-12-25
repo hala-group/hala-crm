@@ -1681,7 +1681,7 @@ const PRESET_COLORS = [
       .header-actions { flex-direction: column; align-items: stretch; }
       .stats-pills { width: 100%; justify-content: space-between; }
       .btn-add-account { width: 100%; justify-content: center; }
-      .accounts-grid { grid-template-columns: 1fr; }
+      .accounts-grid { grid-template-columns: minmax(0, 1fr); }
       .cloud-fields-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 480px) {

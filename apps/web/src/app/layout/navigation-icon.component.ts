@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
-export type NavigationIcon = 'inbox' | 'users' | 'accounts' | 'calls' | 'followups' | 'companies' | 'reports' | 'email' | 'home' | 'roles' | 'audit';
+export type NavigationIcon = 'inbox' | 'users' | 'accounts' | 'calls' | 'followups' | 'companies' | 'reports' | 'email' | 'home' | 'roles' | 'audit' | 'settings';
 
 const paths: Record<NavigationIcon, string> = {
   inbox: 'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2.1-4.2A8.5 8.5 0 1 1 21 11.5Z',
@@ -13,7 +13,8 @@ const paths: Record<NavigationIcon, string> = {
   email: 'M3 5h18v14H3Zm0 1 9 7 9-7',
   home: 'M3 11.5 12 4l9 7.5M5 10v10h5v-6h4v6h5V10',
   roles: 'M5 11h14v10H5Zm3 0V7a4 4 0 0 1 8 0v4m-4 4v2',
-  audit: 'M6 4h12v17H6Zm3-2h6v3H9Zm0 8h6m-6 4h6m-6 4h4'
+  audit: 'M6 4h12v17H6Zm3-2h6v3H9Zm0 8h6m-6 4h6m-6 4h4',
+  settings: 'M4 7h9m4 0h3M4 17h3m4 0h9M15 4.5v5M9 14.5v5'
 };
 
 @Component({

@@ -4,14 +4,16 @@ import { CallHistoryStore } from '../inbox/call-history.store';
 import { AccountsStore } from '../accounts/accounts.store';
 import { type CallView } from '@hala/shared';
 import { PermissionsStore } from '../../core/permissions.store';
+import { ConversationTabsComponent } from '../../layout/conversation-tabs.component';
 
 type CallFilter = 'all' | 'missed' | 'in' | 'out' | 'video';
 
 @Component({
   selector: 'hala-calls',
-  imports: [RouterLink],
+  imports: [ConversationTabsComponent, RouterLink],
   template: `
     <section class="calls-page" dir="rtl">
+      <hala-conversation-tabs />
       <!-- Header & Stats Bar -->
       <header class="page-header">
         <div class="header-main">
@@ -351,6 +353,7 @@ type CallFilter = 'all' | 'missed' | 'in' | 'out' | 'video';
   `,
   styles: [`
     :host { display: block; width: 100%; box-sizing: border-box; }
+    hala-conversation-tabs { display: block; margin-block-end: 1rem; }
     .calls-page { max-width: 1380px; margin: 0 auto; padding: 1.5rem 1rem; color: #1e293b; font-family: inherit; }
 
     /* Page Header */

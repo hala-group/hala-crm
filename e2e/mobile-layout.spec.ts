@@ -12,7 +12,7 @@ const accounts = [
   { _id: secondAccountId, label: 'خدمة العملاء', phoneNumber: '+201000000002', color: '#9333ea', status: 'connected', capabilities: providerCapabilities }
 ];
 
-async function openInbox(page: Page, viewer = false, includeTimelineMessages = false) {
+async function openInbox(page: Page, viewer = false, includeTimelineMessages = false, brokenNumber = false) {
   await page.route('**/socket.io/**', route => route.abort());
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url());
@@ -23,9 +23,11 @@ async function openInbox(page: Page, viewer = false, includeTimelineMessages = f
       name: 'مالك النظام', email: 'layout@example.test', status: 'active',
       role: { id: '507f1f77bcf86cd799439015', name: viewer ? 'Viewer' : 'Owner',
         permissions: viewer ? ['conversations:read', 'calls:read'] : ['conversations:read', 'conversations:read_all',
-          'conversations:archive', 'contacts:read', 'accounts:access_all', 'accounts:create', 'users:read', 'calls:read', 'messages:send'] },
+          'conversations:archive', 'contacts:read', 'accounts:access_all', 'accounts:create', 'users:read', 'roles:read', 'audit:read', 'calls:read', 'messages:send'] },
       accountMemberships: [{ accountId, level: viewer ? 'view' : 'manage' }] };
-    else if (path === '/whatsapp/accounts') body = viewer ? accounts.slice(0, 1) : accounts;
+    else if (path === '/whatsapp/accounts') body = viewer ? accounts.slice(0, 1)
+      : accounts.map((account, index) => brokenNumber && index === 1 ? { ...account, status: 'logged_out' } : account);
+    else if (path === '/users' || path === '/roles') body = [];
     else if (path === '/tags') body = { tags: [] };
     else if (path === '/calls') body = [];
     else if (path === '/message-push/config') body = { enabled: false };
@@ -64,7 +66,7 @@ async function openInbox(page: Page, viewer = false, includeTimelineMessages = f
     await route.fulfill({ json: body });
   });
   await page.goto('/inbox');
-  await expect(page.getByRole('heading', { name: 'البريد الوارد' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'المحادثات', exact: true })).toBeVisible();
   await expect(page.locator('.conversation').first()).toBeVisible();
 }
 
@@ -180,7 +182,7 @@ test('mobile drawer traps focus, closes with Escape, backdrop and navigation', a
   await trigger.click();
   await expect(dialog).toBeVisible();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  await expect(dialog.getByRole('link', { name: 'إدارة الأرقام', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('navigation').getByRole('link')).toHaveText(['المحادثات', 'الإعدادات']);
   await expect(dialog.getByRole('button', { name: 'إغلاق قائمة التنقل' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.locator('.search-box input').evaluate(input => (input as HTMLInputElement).focus());
@@ -237,14 +239,13 @@ test('drawer respects permissions and switches to the desktop sidebar', async ({
   await page.getByRole('button', { name: 'فتح قائمة التنقل' }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('link', { name: 'المحادثات', exact: true })).toBeVisible();
-  await expect(drawer.getByRole('link', { name: 'المستخدمون', exact: true })).toHaveCount(0);
-  await expect(drawer.getByRole('link', { name: 'إدارة الأرقام', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('link', { name: 'الإعدادات', exact: true })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(drawer).toBeHidden();
   const sidebar = page.getByRole('navigation', { name: 'التنقل الرئيسي', exact: true });
   await expect(sidebar).toBeVisible();
   await expect(sidebar.getByRole('link', { name: 'المحادثات', exact: true })).toBeVisible();
-  await expect(sidebar.getByRole('link', { name: 'المستخدمون', exact: true })).toHaveCount(0);
+  await expect(sidebar.getByRole('link', { name: 'الإعدادات', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'فتح قائمة التنقل' })).toBeHidden();
 });
 
@@ -264,9 +265,72 @@ for (const width of [320, 768, 1024, 1025, 1440, 1920]) {
       await expect(sidebar).toBeVisible();
       await expect(trigger).toBeHidden();
       await expect(sidebar.getByRole('link', { name: 'المحادثات', exact: true })).toHaveClass(/active/);
-      await sidebar.getByRole('link', { name: 'إدارة الأرقام' }).click();
-      await expect(page).toHaveURL(/\/accounts$/);
+      await sidebar.getByRole('link', { name: 'الإعدادات', exact: true }).click();
+      await expect(page).toHaveURL(/\/settings$/);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+for (const width of [320, 390, 1440]) {
+  test(`calls and settings pages stay reachable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openInbox(page);
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const tabs = page.getByRole('navigation', { name: 'المحادثات والمكالمات' });
+    await expect(tabs.getByRole('link', { name: 'المحادثات' })).toHaveAttribute('aria-current', 'page');
+    await tabs.getByRole('link', { name: 'المكالمات' }).click();
+    await expect(page).toHaveURL(/\/calls$/);
+    await expect(page.getByRole('heading', { name: 'سجل المكالمات' })).toBeVisible();
+    await expect(tabs.getByRole('link', { name: 'المكالمات' })).toHaveAttribute('aria-current', 'page');
+    await fits();
+    await page.screenshot({ path: `.tmp/menu-calls-${width}.png` });
+    await tabs.getByRole('link', { name: 'المحادثات' }).click();
+    await expect(page).toHaveURL(/\/inbox$/);
+
+    const drawer = page.getByRole('button', { name: 'فتح قائمة التنقل' });
+    if (await drawer.isVisible()) await drawer.click();
+    await page.getByRole('link', { name: 'الإعدادات', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.locator('hala-settings strong')).toHaveText(['إدارة الأرقام', 'الفريق', 'سجل التدقيق']);
+    await fits();
+    await page.screenshot({ path: `.tmp/menu-settings-${width}.png` });
+
+    await page.getByRole('link', { name: /الفريق/ }).click();
+    await expect(page).toHaveURL(/\/users$/);
+    const team = page.getByRole('navigation', { name: 'الفريق' });
+    await expect(team.getByRole('link', { name: 'المستخدمون' })).toHaveAttribute('aria-current', 'page');
+    await fits();
+    await page.screenshot({ path: `.tmp/menu-team-${width}.png` });
+    await team.getByRole('link', { name: 'الأدوار والصلاحيات' }).click();
+    await expect(page).toHaveURL(/\/roles$/);
+    await fits();
+    await page.locator('.settings-bar').getByRole('link', { name: 'الإعدادات' }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+
+    await page.getByRole('link', { name: /إدارة الأرقام/ }).click();
+    await expect(page).toHaveURL(/\/accounts$/);
+    await expect(team).toHaveCount(0);
+    await expect(page.locator('.account-card')).toHaveCount(2);
+    await fits();
+  });
+}
+
+test('a logged-out number is flagged on the menu and in settings', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openInbox(page, false, false, true);
+  await expect(page.locator('.mobile-menu-button .alert-dot')).toBeVisible();
+  await page.getByRole('button', { name: 'فتح قائمة التنقل' }).click();
+  const settings = page.getByRole('dialog').getByRole('link', { name: /الإعدادات/ });
+  await expect(settings.getByRole('img', { name: 'يوجد رقم منقطع' })).toBeVisible();
+  await page.screenshot({ path: '.tmp/menu-alert-390.png' });
+  await settings.click();
+  await expect(page.getByText('يوجد رقم منقطع يحتاج إلى مراجعة')).toBeVisible();
+});
+
+test('a user without settings permissions cannot open settings directly', async ({ page }) => {
+  await openInbox(page, true);
+  await expect(page.locator('.alert-dot')).toHaveCount(0);
+  await page.goto('/settings');
+  await expect(page).toHaveURL(/\/access-denied$/);
+});
