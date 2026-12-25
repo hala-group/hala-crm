@@ -142,15 +142,16 @@ export class FollowUpsService {
     return records.map(record => toView(record as FollowUpDocument, contactMap.get(record.contactId.toString()), names));
   }
 
-  async summary(principal: FollowUpPrincipal): Promise<FollowUpDailySummaryView> {
+  /** `own` feeds the personal daily reminder; `visible` counts everything the matching list shows. */
+  async summary(principal: FollowUpPrincipal, scope: 'own' | 'visible' = 'own'): Promise<FollowUpDailySummaryView> {
     this.requireFeature(principal);
     const now = new Date();
     const day = localDay(now);
-    const scope = accessibleBy(principal.ability, 'read').ofType('FollowUp');
-    const owned = { ownerUserId: new Types.ObjectId(principal.id), status: 'open' as const };
+    const readable = accessibleBy(principal.ability, 'read').ofType('FollowUp');
+    const open = { status: 'open' as const, ...(scope === 'own' ? { ownerUserId: new Types.ObjectId(principal.id) } : {}) };
     const [todayCount, overdueCount, stored] = await Promise.all([
-      this.followUps.countDocuments({ $and: [scope, owned, { dueAt: { $gte: now, $lt: day.end } }] }),
-      this.followUps.countDocuments({ $and: [scope, owned, { dueAt: { $lt: now } }] }),
+      this.followUps.countDocuments({ $and: [readable, open, { dueAt: { $gte: now, $lt: day.end } }] }),
+      this.followUps.countDocuments({ $and: [readable, open, { dueAt: { $lt: now } }] }),
       this.summaries.findOne({ tenantId: principal.tenantId, ownerUserId: new Types.ObjectId(principal.id), localDate: day.key }).lean()
     ]);
     return { date: day.key, todayCount, overdueCount, createdAt: stored?.createdAt.toISOString() };

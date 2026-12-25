@@ -178,7 +178,7 @@ export class FollowUpsComponent implements OnInit {
     { bucket: 'today', label: 'اليوم' }, { bucket: 'overdue', label: 'متأخرة' },
     { bucket: 'upcoming', label: 'قادمة' }, { bucket: 'completed', label: 'مغلقة' }
   ];
-  /** The daily summary is left out because its counts are always on the tabs. */
+  /** The personal daily summary is left out: it pops up on its own, and the tabs already show live counts. */
   readonly unread = computed(() => this.store.notifications().filter(item => !item.readAt && item.kind !== 'daily_summary'));
   readonly emptyTitle = computed(() => ({ today: 'لا توجد متابعات اليوم', overdue: 'لا توجد متابعات متأخرة',
     upcoming: 'لا توجد متابعات قادمة', completed: 'لا توجد متابعات مغلقة' })[this.store.bucket()]);

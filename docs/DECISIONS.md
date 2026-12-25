@@ -371,5 +371,6 @@
 - At the user's request, both pages were redesigned. Calculations, permissions and API calls are unchanged.
 - Reports groups the figures into "needs attention" and "activity". Red marks only figures above zero. Calculation notes and working hours are collapsed; unconfirmed hours show one short line with a link to review them. The per-number table appears only when there is more than one number, because a single row repeats the totals.
 - Reports has 7, 30 and 90 day shortcuts. Holidays are picked with a date field instead of typed text.
-- Follow-ups shows counts on the tabs instead of separate cards, and leaves the daily summary out of the page's alerts because it repeats those counts. Editing and history are collapsed inside each card.
+- Follow-ups shows counts on the tabs instead of separate cards, and leaves the daily summary out of the page's alerts because it pops up on its own. Editing and history are collapsed inside each card.
+- Follow-up tab counts cover every follow-up the user can see, matching the lists. They used to count only the user's own, so an owner saw a different number from the list. The daily summary stays personal.
 - Dates and numbers on both pages use Latin digits. The Arabic-Indic zero looked like a dot.

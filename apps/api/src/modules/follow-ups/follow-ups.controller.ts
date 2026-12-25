@@ -20,8 +20,8 @@ export class FollowUpsController {
 
   @Get('summary')
   @CheckPolicy('followups:read')
-  @ApiOperation({ summary: 'Get today and overdue follow-up counts' })
-  summary(@Req() request: AuthenticatedRequest) { return this.followUps.summary(request.principal); }
+  @ApiOperation({ summary: 'Count today and overdue follow-ups the user can see' })
+  summary(@Req() request: AuthenticatedRequest) { return this.followUps.summary(request.principal, 'visible'); }
 
   @Get('notifications')
   @CheckPolicy('followups:read')
