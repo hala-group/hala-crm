@@ -401,6 +401,12 @@
 - At the user's request, the lists and labels a number has on the phone are copied into the inbox, one way only. Nothing is written back to WhatsApp. Broadcast lists and labels on single messages are not included, and only QR-linked numbers have them.
 - WhatsApp sends lists and labels as the same record, so the inbox shows both under one heading, "قوائم واتساب". They stay separate from the team's own tags: labels belong to one number, tags to a contact across the tenant.
 - `wa_labels` holds each number's labels and `wa_label_chats` holds which chat has which label, by WhatsApp chat ID. Membership is not stored on the conversation, because it can arrive before the conversation, contact or label does. Lists WhatsApp computes itself (unread, groups, archived and similar) and inactive ones are hidden.
-- Existing labels arrive only in a full snapshot of WhatsApp's `regular` app state. For a number linked before this feature, the worker drops its saved position for that state once and reads the snapshot; `labelsImportedAt` on the account is written only after the labels are stored, so an interrupted import runs again on the next connection. This has not yet been tried on a real number.
+- Existing labels arrive only in a full snapshot of WhatsApp's `regular` app state. For a number linked before this feature, the worker drops its saved position for that state once and reads the snapshot; `labelsImportedAt` on the account is written only after the labels are stored, so an interrupted import runs again on the next connection. The first release failed on every real number; see the correction below.
 - Unlinking a number, clearing its chats or deleting it removes its labels; linking again rebuilds them.
 - Access follows the conversation: the label list covers only numbers whose conversations the user can read, and filtering keeps the usual conversation scope. No new permission.
+
+### Saved contacts and labels after a reconnection (2026-12-26)
+
+- Protobuf saves the app state sync keys' bytes as base64 text, and the auth store returned that text unchanged. WhatsApp state could then be read only during the first session of a number, so contact names and labels stopped syncing after any reconnection. The store now rebuilds the key on read. Keys already saved are intact, so no number needs linking again.
+- Contacts and labels are read 30 seconds after a connection opens, for one number at a time, and at most once an hour for labels after a failed attempt. The first release repeated the full label read on every reconnection, which added load while the hosted worker was already short of CPU and memory.
+- The worker logs why such a read failed, without links or content, because Baileys reports it only as a warning.

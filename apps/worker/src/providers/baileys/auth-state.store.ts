@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { type Connection, Types } from 'mongoose';
-import { BufferJSON, initAuthCreds, type AuthenticationState, type SignalDataTypeMap, type SignalDataSet } from '@whiskeysockets/baileys';
+import { BufferJSON, initAuthCreds, proto, type AuthenticationState, type SignalDataTypeMap, type SignalDataSet } from '@whiskeysockets/baileys';
 import { type ProviderAccount } from '@hala/shared';
 import { LeaseService } from '../../session/lease.service.js';
 
@@ -68,7 +68,10 @@ export class EncryptedAuthStateStore {
             const legacyId = baileys6KeyId(type, id);
             const value = await read<SignalDataTypeMap[T]>(`${type}:${id}`)
               ?? (legacyId ? await read<SignalDataTypeMap[T]>(`${type}:${legacyId}`) : null);
-            if (value) result[id] = value;
+            if (!value) return;
+            // Protobuf turns the key bytes into base64 text when saved, and app state can only be read with the bytes.
+            result[id] = type === 'app-state-sync-key'
+              ? proto.Message.AppStateSyncKeyData.fromObject(value as object) as unknown as SignalDataTypeMap[T] : value;
           }));
           return result;
         },

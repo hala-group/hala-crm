@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { connect, connection, disconnect, Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { type Lease, type LeaseBackend, LeaseService } from '../../session/lease.service.js';
+import { proto } from '@whiskeysockets/baileys';
 import { EncryptedAuthStateStore } from './auth-state.store.js';
 
 class MemoryLeases implements LeaseBackend {
@@ -53,6 +54,18 @@ describe('encrypted Baileys auth state', () => {
     await keys.set({ session: { '777_1.52': null }, 'sender-key': { '1@g.us::777_1::52': null } });
     expect(await keys.get('session', ['777_1.52'])).toEqual({});
     expect(await stored()).toEqual(['session:201.0']);
+  });
+
+  it('returns app state keys as bytes after a restart', async () => {
+    const account = { id: new Types.ObjectId().toString(), tenantId: new Types.ObjectId().toString() };
+    const leases = new LeaseService(new MemoryLeases(), 'worker', 30_000);
+    const lease = await leases.acquire(account.id);
+    const { state: { keys } } = await new EncryptedAuthStateStore(connection, leases, randomBytes(32).toString('base64')).load(account, lease!.fencingToken);
+    const keyData = randomBytes(32);
+    await keys.set({ 'app-state-sync-key': { AAAA: proto.Message.AppStateSyncKeyData.create({ keyData, timestamp: 1 }) } });
+    const saved = (await keys.get('app-state-sync-key', ['AAAA']))['AAAA']!;
+    expect(saved.keyData).toBeInstanceOf(Uint8Array);
+    expect(Buffer.from(saved.keyData!)).toEqual(keyData);
   });
 
   it('encrypts credentials and rejects stale fencing tokens after failover', async () => {

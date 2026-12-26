@@ -85,7 +85,7 @@ it('resyncs saved phone contacts when an existing WhatsApp session opens', async
   creds.me = { id: '201234567890@s.whatsapp.net', name: 'Hala CRM' };
   const auth = { load: vi.fn().mockResolvedValue({ state: { creds, keys: { get: vi.fn(), set: vi.fn() } },
     saveCreds: vi.fn() }) };
-  const provider = new BaileysProvider(auth as unknown as EncryptedAuthStateStore);
+  const provider = new BaileysProvider(auth as unknown as EncryptedAuthStateStore, undefined, undefined, 1);
   const ev = new EventEmitter();
   const resyncAppState = vi.fn().mockResolvedValue(undefined);
   const socket = { ev, end: vi.fn(), resyncAppState,
@@ -106,7 +106,7 @@ it('resyncs saved phone contacts when an existing WhatsApp session opens', async
   }
 });
 
-it('imports existing labels once, only after they are stored, and retries an incomplete import', async () => {
+it('imports existing labels once, only after they are stored, and holds back a retry after a failure', async () => {
   const account = { id: new Types.ObjectId().toString(), tenantId: new Types.ObjectId().toString() };
   const creds = initAuthCreds();
   creds.me = { id: '201234567890@s.whatsapp.net', name: 'Hala CRM' };
@@ -118,7 +118,7 @@ it('imports existing labels once, only after they are stored, and retries an inc
   const updateOne = vi.fn(async () => { imported = true; });
   const connection = { db: { collection: () => ({ findOne: async () => imported ? {} : null, updateOne,
     find: () => ({ project: () => ({ toArray: async () => [] }), toArray: async () => [] }) }) } } as unknown as Connection;
-  const provider = new BaileysProvider(auth as unknown as EncryptedAuthStateStore, connection);
+  const provider = new BaileysProvider(auth as unknown as EncryptedAuthStateStore, connection, undefined, 1);
   const emitted: ProviderEvent[] = [];
   const connect = async (check: (resync: ReturnType<typeof vi.fn>) => Promise<void>) => {
     const ev = new EventEmitter();
@@ -147,7 +147,15 @@ it('imports existing labels once, only after they are stored, and retries an inc
     expect(updateOne).not.toHaveBeenCalled();
   });
   sync = 'works';
-  await connect(async () => { await vi.waitFor(() => expect(updateOne).toHaveBeenCalledOnce()); });
+  // Reconnecting soon after a failure does not ask again.
+  await connect(async resync => {
+    await vi.waitFor(() => expect(resync).toHaveBeenCalledWith(['critical_unblock_low'], false));
+    await new Promise(resolve => { setTimeout(resolve, 20); });
+    expect(resync).not.toHaveBeenCalledWith(['regular'], false);
+  });
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 });
+  try { await connect(async () => { await vi.waitFor(() => expect(updateOne).toHaveBeenCalledOnce()); }); }
+  finally { vi.useRealTimers(); }
   expect(emitted).toEqual([
     expect.objectContaining({ type: 'wa.label', label: expect.objectContaining({ id: '1', name: 'VIP', color: 2, type: 5, deleted: false }) }),
     expect.objectContaining({ type: 'wa.label.chat', labelId: '1', chatId: '201111111111@s.whatsapp.net', labeled: true }),
@@ -158,6 +166,39 @@ it('imports existing labels once, only after they are stored, and retries an inc
     await new Promise(resolve => { setTimeout(resolve, 20); });
     expect(resync).not.toHaveBeenCalledWith(['regular'], false);
   });
+});
+
+it('syncs saved state for one number at a time, and not for a connection that closed first', async () => {
+  const creds = initAuthCreds();
+  creds.me = { id: '201234567890@s.whatsapp.net', name: 'Hala CRM' };
+  const auth = { load: vi.fn(async () => ({ state: { creds, keys: { get: vi.fn(), set: vi.fn() } }, saveCreds: vi.fn() })) };
+  const provider = new BaileysProvider(auth as unknown as EncryptedAuthStateStore, undefined, undefined, 30);
+  const emitted: string[] = [];
+  const start = async (work: () => Promise<void>) => {
+    const ev = new EventEmitter();
+    const resync = vi.fn(work);
+    vi.mocked(makeWASocket).mockReturnValueOnce({ ev, end: vi.fn(), resyncAppState: resync,
+      groupFetchAllParticipating: vi.fn().mockResolvedValue({}) } as unknown as WASocket);
+    const session = await provider.open({ id: new Types.ObjectId().toString(), tenantId: new Types.ObjectId().toString() }, 1,
+      async event => { if (event.type === 'wa.contact') emitted.push(event.contact.id); });
+    ev.emit('connection.update', { connection: 'open' });
+    return { ev, resync, session };
+  };
+  const dropped = await start(async () => {});
+  await dropped.session.close();
+  // The first number never finishes; closing it must let the next one start.
+  const first = await start(() => new Promise(() => {}));
+  await vi.waitFor(() => expect(first.resync).toHaveBeenCalledOnce());
+  const second = await start(async () => {});
+  await new Promise(resolve => { setTimeout(resolve, 80); });
+  expect(second.resync).not.toHaveBeenCalled();
+  await first.session.close();
+  await vi.waitFor(() => expect(second.resync).toHaveBeenCalledOnce());
+  expect(dropped.resync).not.toHaveBeenCalled();
+  const contacts = Array.from({ length: 120 }, (_, index) => ({ id: `${index}@s.whatsapp.net`, name: 'x' }));
+  second.ev.emit('contacts.upsert', contacts);
+  await vi.waitFor(() => expect(emitted).toEqual(contacts.map(contact => contact.id)));
+  await second.session.close();
 });
 
 it('replays recently accepted history notifications one batch at a time', async () => {

@@ -14,4 +14,12 @@ describe('protocolLogger', () => {
     expect(undecryptable).toHaveBeenCalledExactlyOnceWith(key, 'No session');
     expect(failed).toHaveBeenCalledExactlyOnceWith('error in handling message', 'Connection Closed');
   });
+
+  it('reports why reading contacts or labels failed, without links', () => {
+    const failed = vi.fn();
+    const logger = protocolLogger(vi.fn(), failed);
+    logger.warn({ err: new Error('Failed to fetch https://host/path?token=1'), name: 'regular' }, 'app-state page failed');
+    logger.warn({ err: new Error('other') }, 'something else');
+    expect(failed).toHaveBeenCalledExactlyOnceWith('app-state page failed (regular)', 'Failed to fetch [url]');
+  });
 });

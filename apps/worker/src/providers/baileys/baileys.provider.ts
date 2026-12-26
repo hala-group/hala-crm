@@ -14,6 +14,10 @@ import { WhatsAppWebVersion } from './web-version.js';
 
 const EVENT_RELEASE_INTERVAL_MS = 3_000;
 const DRAIN_TIMEOUT_MS = 5_000;
+const APP_STATE_SETTLE_MS = 30_000;
+const APP_STATE_TIMEOUT_MS = 5 * 60_000;
+const LABEL_RETRY_MS = 60 * 60_000;
+const CONTACT_BATCH = 50;
 
 interface UndecryptableMessage { chat: string; direction: 'in' | 'out'; reason: string }
 
@@ -41,6 +45,12 @@ export function protocolLogger(
       if (text?.startsWith('transactWith failed')) return;
       if (text !== 'failed to decrypt message') onError(text ?? 'protocol error', reason);
       else if (key?.id) onUndecryptable(key, reason);
+    },
+    // Baileys swallows failed contact and label syncs, so this warning is the only trace of the cause.
+    warn: (details: unknown, text?: string) => {
+      if (text !== 'app-state page failed') return;
+      const { err, name } = (details ?? {}) as { err?: { message?: string }; name?: string };
+      onError(`${text} (${name ?? 'unknown'})`, (err?.message ?? 'unknown reason').replace(/https?:\S+/g, '[url]').slice(0, 200));
     }
   };
   return logger;
@@ -60,6 +70,8 @@ export class BaileysProvider implements WhatsAppProvider {
     (contact: Extract<ProviderEvent, { type: 'wa.contact' }>['contact']) => Promise<void>>();
   private readonly contactSyncs = new WeakSet<WASocket>();
   private readonly historySessions = new WeakMap<WASocket, { signal: AbortSignal; replay(): Promise<void> }>();
+  private readonly labelRetryAt = new Map<string, number>();
+  private appStateSyncs = Promise.resolve();
   private readonly importingHistory = new WeakSet<WASocket>();
   private readonly initialHistory = new InitialHistorySync();
   private readonly undecryptable = new Map<string, Map<string, UndecryptableMessage>>();
@@ -70,8 +82,26 @@ export class BaileysProvider implements WhatsAppProvider {
   constructor(
     private readonly auth: EncryptedAuthStateStore,
     private readonly connection?: Connection,
-    private readonly shutdown?: AbortSignal
+    private readonly shutdown?: AbortSignal,
+    private readonly appStateSettleMs = APP_STATE_SETTLE_MS
   ) {}
+
+  /** Reads saved contacts and labels for one number at a time, because a full read is heavy for the worker. */
+  private syncAppState(signal: AbortSignal, work: () => Promise<void>): Promise<void> {
+    const run = this.appStateSyncs.then(async () => {
+      const limit = AbortSignal.any([signal, AbortSignal.timeout(APP_STATE_TIMEOUT_MS)]);
+      limit.throwIfAborted();
+      let stop = () => {};
+      const stopped = new Promise<never>((_, reject) => {
+        stop = () => reject(new Error('App state sync stopped'));
+        limit.addEventListener('abort', stop, { once: true });
+      });
+      try { await Promise.race([work(), stopped]); }
+      finally { limit.removeEventListener('abort', stop); }
+    });
+    this.appStateSyncs = run.catch(() => {});
+    return run;
+  }
 
   private cacheKey(accountId: string, id: string): string {
     return `${accountId}:${id}`;
@@ -251,9 +281,47 @@ export class BaileysProvider implements WhatsAppProvider {
       if (!saved['regular']?.version || labelsRejected || signal.aborted) throw new Error('Label import incomplete');
       await accounts.updateOne(scope, { $set: { labelsImportedAt: new Date() } });
     };
-    const publishContact = (contact: { id?: string; lid?: string; phoneNumber?: string; name?: string; notify?: string }): void => {
-      if (contact.id) notify({ type: 'wa.contact', accountId: account.id, tenantId: account.tenantId,
-        contact: { id: contact.id, lid: contact.lid, jid: contact.phoneNumber, name: contact.name, notify: contact.notify } });
+    // Starts once the connection has settled, so that a number which keeps dropping adds no load.
+    const syncSavedState = async (): Promise<void> => {
+      const wait = (ms: number) => delay(ms, undefined, { signal, ref: false });
+      await wait(this.appStateSettleMs);
+      await this.syncAppState(signal, async () => {
+        await socket.resyncAppState(['critical_unblock_low'], false);
+        await contactWrites;
+      }).catch(() => {
+        if (!signal.aborted) this.logger.warn(`WhatsApp saved contacts sync failed for account ${account.id}`);
+      });
+      while (!signal.aborted) {
+        await wait(Math.max(0, (this.labelRetryAt.get(account.id) ?? 0) - Date.now()));
+        try {
+          await this.syncAppState(signal, async () => {
+            // Set before the attempt, so an attempt cut off by a disconnection also waits its turn.
+            this.labelRetryAt.set(account.id, Date.now() + LABEL_RETRY_MS);
+            await importLabels();
+          });
+          this.labelRetryAt.delete(account.id);
+          return;
+        } catch {
+          this.logger.warn(`WhatsApp label import failed for account ${account.id}`);
+        }
+      }
+    };
+    const contactEvent = (contact: { id?: string; lid?: string; phoneNumber?: string; name?: string; notify?: string }): ProviderEvent => ({
+      type: 'wa.contact', accountId: account.id, tenantId: account.tenantId,
+      contact: { id: contact.id ?? '', lid: contact.lid, jid: contact.phoneNumber, name: contact.name, notify: contact.notify } });
+    const publishContact = (contact: Parameters<typeof contactEvent>[0]): void => {
+      if (contact.id) notify(contactEvent(contact));
+    };
+    // A full contact list arrives as one event. Small batches keep it from holding up messages and lease renewal.
+    let contactWrites = Promise.resolve();
+    const publishContacts = (contacts: Parameters<typeof publishContact>[0][]): void => {
+      contactWrites = contactWrites.then(async () => {
+        for (let start = 0; start < contacts.length; start += CONTACT_BATCH) {
+          await Promise.all(contacts.slice(start, start + CONTACT_BATCH).filter(contact => contact.id).map(contact =>
+            emit(contactEvent(contact)).catch(() => this.logger.warn('Session event rejected'))));
+        }
+      });
+      track(contactWrites);
     };
     // Baileys confirms a message to WhatsApp before releasing it from its memory buffer, and releases the buffer only
     // when the offline backlog ends. A backlog that never ends would hold messages until a restart loses them.
@@ -273,10 +341,8 @@ export class BaileysProvider implements WhatsAppProvider {
           ownLid: socket.user?.lid ? jidNormalizedUser(socket.user.lid) : undefined });
         if (!syncFullHistory && !this.contactSyncs.has(socket)) {
           this.contactSyncs.add(socket);
-          void socket.resyncAppState(['critical_unblock_low'], false).catch(() => {
-            this.contactSyncs.delete(socket);
-            this.logger.warn(`WhatsApp saved contacts sync failed for account ${account.id}`);
-          }).then(importLabels).catch(() => this.logger.warn(`WhatsApp label import failed for account ${account.id}`));
+          // Rejects only when the connection closes during a wait.
+          void syncSavedState().catch(() => {});
         }
         void (async () => {
           try {
@@ -322,8 +388,8 @@ export class BaileysProvider implements WhatsAppProvider {
       }
     });
     socket.ev.on('messaging-history.set', importHistory);
-    socket.ev.on('contacts.upsert', contacts => { for (const contact of contacts) publishContact(contact); });
-    socket.ev.on('contacts.update', contacts => { for (const contact of contacts) publishContact(contact); });
+    socket.ev.on('contacts.upsert', publishContacts);
+    socket.ev.on('contacts.update', publishContacts);
     socket.ev.on('groups.upsert', groups => {
       for (const group of groups) {
         if (group.id && group.subject) {
