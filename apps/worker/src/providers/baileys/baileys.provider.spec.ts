@@ -118,7 +118,7 @@ it('imports existing labels once, only after they are stored, and holds back a r
   const updateOne = vi.fn(async () => { imported = true; });
   const connection = { db: { collection: () => ({ findOne: async () => imported ? {} : null, updateOne,
     find: () => ({ project: () => ({ toArray: async () => [] }), toArray: async () => [] }) }) } } as unknown as Connection;
-  const provider = new BaileysProvider(auth as unknown as EncryptedAuthStateStore, connection, undefined, 1);
+  const provider = new BaileysProvider(auth as unknown as EncryptedAuthStateStore, connection, undefined, 1, 25);
   const emitted: ProviderEvent[] = [];
   const connect = async (check: (resync: ReturnType<typeof vi.fn>) => Promise<void>) => {
     const ev = new EventEmitter();
@@ -135,7 +135,8 @@ it('imports existing labels once, only after they are stored, and holds back a r
     const session = await provider.open(account, 1, async event => {
       if (!event.type.startsWith('wa.label')) return;
       // The first event is the slowest, so events stored side by side would arrive out of order.
-      await new Promise(resolve => { setTimeout(resolve, event.type === 'wa.label' ? 30 : 1); });
+      // It also outlasts the time limit, which covers only the read.
+      await new Promise(resolve => { setTimeout(resolve, event.type === 'wa.label' ? 60 : 1); });
       expect(updateOne).not.toHaveBeenCalled();
       emitted.push(event);
     });

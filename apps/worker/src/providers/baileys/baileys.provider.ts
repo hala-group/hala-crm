@@ -83,24 +83,26 @@ export class BaileysProvider implements WhatsAppProvider {
     private readonly auth: EncryptedAuthStateStore,
     private readonly connection?: Connection,
     private readonly shutdown?: AbortSignal,
-    private readonly appStateSettleMs = APP_STATE_SETTLE_MS
+    private readonly appStateSettleMs = APP_STATE_SETTLE_MS,
+    private readonly appStateTimeoutMs = APP_STATE_TIMEOUT_MS
   ) {}
 
   /** Reads saved contacts and labels for one number at a time, because a full read is heavy for the worker. */
   private syncAppState(signal: AbortSignal, work: () => Promise<void>): Promise<void> {
-    const run = this.appStateSyncs.then(async () => {
-      const limit = AbortSignal.any([signal, AbortSignal.timeout(APP_STATE_TIMEOUT_MS)]);
-      limit.throwIfAborted();
-      let stop = () => {};
-      const stopped = new Promise<never>((_, reject) => {
-        stop = () => reject(new Error('App state sync stopped'));
-        limit.addEventListener('abort', stop, { once: true });
-      });
-      try { await Promise.race([work(), stopped]); }
-      finally { limit.removeEventListener('abort', stop); }
-    });
+    const run = this.appStateSyncs.then(() => this.untilAborted(signal, work));
     this.appStateSyncs = run.catch(() => {});
     return run;
+  }
+
+  private async untilAborted(signal: AbortSignal, work: () => Promise<void>): Promise<void> {
+    signal.throwIfAborted();
+    let stop = () => {};
+    const stopped = new Promise<never>((_, reject) => {
+      stop = () => reject(new Error('App state sync stopped'));
+      signal.addEventListener('abort', stop, { once: true });
+    });
+    try { await Promise.race([work(), stopped]); }
+    finally { signal.removeEventListener('abort', stop); }
   }
 
   private cacheKey(accountId: string, id: string): string {
@@ -267,6 +269,9 @@ export class BaileysProvider implements WhatsAppProvider {
       });
       track(labelWrites);
     };
+    // Only the read has a time limit. Storing thousands of entries can take longer, and stopping it would repeat the read.
+    const readAppState = (name: 'regular' | 'critical_unblock_low'): Promise<void> =>
+      this.untilAborted(AbortSignal.any([signal, AbortSignal.timeout(this.appStateTimeoutMs)]), () => socket.resyncAppState([name], false));
     const importLabels = async (): Promise<void> => {
       const accounts = this.connection?.db?.collection('whatsapp_accounts');
       const scope = { _id: new Types.ObjectId(account.id), tenantId: new Types.ObjectId(account.tenantId) };
@@ -274,7 +279,7 @@ export class BaileysProvider implements WhatsAppProvider {
       labelsRejected = false;
       // WhatsApp repeats existing labels only to a device with no saved position for this state.
       await keys.set({ 'app-state-sync-version': { regular: null } });
-      await socket.resyncAppState(['regular'], false);
+      await readAppState('regular');
       await labelWrites;
       // Baileys resolves even when the sync fails, and saves a position only when it succeeds.
       const saved = await keys.get('app-state-sync-version', ['regular']);
@@ -286,7 +291,7 @@ export class BaileysProvider implements WhatsAppProvider {
       const wait = (ms: number) => delay(ms, undefined, { signal, ref: false });
       await wait(this.appStateSettleMs);
       await this.syncAppState(signal, async () => {
-        await socket.resyncAppState(['critical_unblock_low'], false);
+        await readAppState('critical_unblock_low');
         await contactWrites;
       }).catch(() => {
         if (!signal.aborted) this.logger.warn(`WhatsApp saved contacts sync failed for account ${account.id}`);
