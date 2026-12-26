@@ -14,26 +14,26 @@ export const companyImportMappingSchema = z.object({
 });
 
 export const COMPANY_PAGE_SIZE = 50;
-const companyFilterFields = {
+export const directoryFilterFields = {
   q: z.string().trim().max(100).optional(),
   country: z.string().trim().max(100).optional(),
   owner: z.enum(['me', 'unassigned']).optional()
 };
 export const companyListQuerySchema = z.object({
-  accountId: objectIdSchema, ...companyFilterFields,
+  accountId: objectIdSchema, ...directoryFilterFields,
   page: z.coerce.number().int().min(1).max(10_000).default(1)
 }).strict();
 export const companyAssignSchema = z.object({
   accountId: objectIdSchema,
   companyIds: z.array(objectIdSchema).min(1).max(500).optional(),
-  filter: z.object(companyFilterFields).strict().optional(),
+  filter: z.object(directoryFilterFields).strict().optional(),
   ownerUserIds: z.array(objectIdSchema).max(50)
 }).strict().refine(input => Boolean(input.companyIds) !== Boolean(input.filter), { message: 'Provide companyIds or filter' })
   .refine(input => new Set(input.ownerUserIds).size === input.ownerUserIds.length, { message: 'Duplicate assignee' });
 export const companyDeleteSchema = z.object({
   accountId: objectIdSchema,
   companyIds: z.array(objectIdSchema).min(1).max(500).optional(),
-  filter: z.object(companyFilterFields).strict().optional(),
+  filter: z.object(directoryFilterFields).strict().optional(),
   /** The number the user confirmed; a different match count stops the deletion. */
   expectedCount: z.number().int().min(1)
 }).strict().refine(input => Boolean(input.companyIds) !== Boolean(input.filter), { message: 'Provide companyIds or filter' });

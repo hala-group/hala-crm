@@ -23,7 +23,7 @@ export interface FeatureFlagContext {
   userId?: string;
 }
 
-export const FEATURE_KEYS = ['follow-ups', 'companies-import', 'reports', 'email-sync', 'calls-manual-attribution'] as const;
+export const FEATURE_KEYS = ['follow-ups', 'companies-import', 'individuals-import', 'reports', 'email-sync', 'calls-manual-attribution'] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 export function enabledFeatures(flags: FeatureFlags, context: FeatureFlagContext): FeatureKey[] {

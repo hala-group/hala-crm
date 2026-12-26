@@ -13,8 +13,8 @@ import { type WhatsAppAccountRecord } from '../whatsapp-accounts/account.schema.
 const PAGE_SIZE = 50;
 const categoryPatterns: Record<AuditCategory, RegExp> = {
   permissions: /^(user|role|account\.member)\./,
-  assignments: /^(conversation\.assign|contact\.owner\.|company\.(assign|unassign)|followup\.)/,
-  data: /^(company\.(import|delete)|report\.|contact\.company|contacts:|conversations:|call\.handling)/,
+  assignments: /^(conversation\.assign|contact\.owner\.|(company|individual)\.(assign|unassign)|followup\.)/,
+  data: /^((company|individual)\.(import|delete)|report\.|contact\.(company|individual)|contacts:|conversations:|call\.handling)/,
   accounts: /^(account\.(?!member\.)|email\.mailbox)/,
   messages: /^(message\.|email\.(message|review|contact))/,
   sessions: /^(auth\.|user\.accept_invite)/

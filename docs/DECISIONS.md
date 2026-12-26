@@ -417,3 +417,12 @@
 - Renewal now has its own timer, which starts before the first number opens. It covers numbers that are still opening, and a slow number no longer delays the others.
 - A lost lease still closes its session immediately. The account is not opened again by the same worker until the old session has finished closing.
 - During shutdown, renewal continues until every session is closed, so another worker cannot take over a session that is still handing over messages.
+
+### Individuals directory (2026-12-26)
+
+- The user approved a separate directory for individual prospects, named "الأفراد". This extends `HALA_CRM_SPEC.md` section 13, which defers leads. It is a contact directory with import, assignment and "start chat" only: no stages, deals, campaigns or automation.
+- Individuals have their own collections, API (`/individuals`), permissions (`individuals:*`) and flag (`individuals-import`, off by default). Access to companies gives no access to individuals, and the reverse.
+- Companies and individuals share one import engine (`modules/directory` in the API, `features/directory` in the web app). Company routes, stored fields and rules are unchanged.
+- An individual needs a name and at least a WhatsApp number or an email. Country, requested service and notes are optional. Duplicates are matched by phone, then email, and never by name, because different people often share a name.
+- On the first outbound message, name, email and owner are copied to empty contact fields only when exactly one readable record has the number. A number found as both a company and an individual copies nothing. This also applies to companies.
+- Existing supervisor and agent system roles receive their default `individuals:*` permissions when the API starts, because system roles cannot be edited. Custom roles are left to the administrator.

@@ -37,7 +37,7 @@ describe('Phase 2 account and Socket isolation', () => {
   beforeAll(async () => {
     mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 120_000 } });
     process.env.MONGO_URI = mongo.getUri();
-    process.env.FEATURE_FLAGS_JSON = JSON.stringify({ 'email-sync': { enabled: true }, reports: { enabled: true }, 'companies-import': { enabled: true } });
+    process.env.FEATURE_FLAGS_JSON = JSON.stringify({ 'email-sync': { enabled: true }, reports: { enabled: true }, 'companies-import': { enabled: true }, 'individuals-import': { enabled: true } });
     process.env.ENCRYPTION_KEY_BASE64 = Buffer.alloc(32, 7).toString('base64');
     process.env.JWT_ACCESS_SECRET = 'phase2-test-access-secret-that-is-long-enough';
     process.env.JWT_REFRESH_SECRET = 'phase2-test-refresh-secret-that-is-long-enough';
@@ -182,6 +182,24 @@ describe('Phase 2 account and Socket isolation', () => {
     } finally {
       await api.delete(member).set(auth);
     }
+  });
+
+  it('keeps individuals behind their own permission and imports them over HTTP', async () => {
+    const api = request(app.getHttpServer());
+    const auth = { Authorization: `Bearer ${ownerToken}` };
+    const csv = 'Name,Phone\nHTTP Person,+201000000077';
+    const mapping = JSON.stringify({ fullName: 0, whatsapp: 1 });
+    const preview = (token: string, target = accountId) => api.post('/api/v1/individuals/imports/preview').set('Authorization', `Bearer ${token}`)
+      .field('accountId', target).field('mapping', mapping).attach('file', Buffer.from(csv), 'people.csv');
+    expect((await preview(ownerToken).expect(201)).body).toMatchObject({ counts: { total: 1, new: 1 } });
+    // The reader's role allows companies only; the foreign tenant's owner has every permission but not this number.
+    await preview(readerToken).expect(403);
+    await api.get('/api/v1/individuals').set('Authorization', `Bearer ${readerToken}`).query({ accountId }).expect(403);
+    for (const path of ['/api/v1/individuals', '/api/v1/individuals/assignees']) {
+      await api.get(path).set('Authorization', `Bearer ${foreignToken}`).query({ accountId }).expect(404);
+      await api.get(path).set(auth).query({ accountId }).expect(200);
+    }
+    await preview(foreignToken).expect(404);
   });
 
   it('counts only replies over 30 business minutes as late', async () => {

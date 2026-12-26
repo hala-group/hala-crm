@@ -1,9 +1,9 @@
 import { type AccountView } from '@hala/shared';
 
-export type NavigationSection = 'conversations' | 'follow-ups' | 'companies' | 'reports' | 'settings';
+export type NavigationSection = 'conversations' | 'follow-ups' | 'companies' | 'individuals' | 'reports' | 'settings';
 
 const sections: Record<string, NavigationSection> = {
-  inbox: 'conversations', calls: 'conversations', 'follow-ups': 'follow-ups', companies: 'companies', reports: 'reports',
+  inbox: 'conversations', calls: 'conversations', 'follow-ups': 'follow-ups', companies: 'companies', individuals: 'individuals', reports: 'reports',
   settings: 'settings', accounts: 'settings', users: 'settings', roles: 'settings', emails: 'settings', audit: 'settings'
 };
 

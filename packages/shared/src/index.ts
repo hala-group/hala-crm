@@ -13,6 +13,7 @@ export * from './schemas/call-push.js';
 export * from './schemas/call-handling.js';
 export * from './schemas/follow-ups.js';
 export * from './schemas/companies.js';
+export * from './schemas/individuals.js';
 export * from './schemas/audit.js';
 export * from './schemas/reports.js';
 export * from './schemas/message-push.js';

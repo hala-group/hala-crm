@@ -1,24 +1,24 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, output, signal } from '@angular/core';
-import { type CompanyImportCommitInput, type CompanyImportRowView } from '@hala/shared';
 import { PermissionsStore } from '../../core/permissions.store';
-import { CompaniesStore } from './companies.store';
-import { COMPANY_FIELDS, type ColumnMapping, type CompanyField, guessColumns, mappingError } from './company-columns';
+import { DIRECTORY, type DirectoryCommit, type DirectoryImportRow } from './directory';
+import { type ColumnMapping, guessColumns, mappingError } from './directory-columns';
+import { DirectoryStore } from './directory.store';
 import { OwnerPickerComponent } from './owner-picker.component';
 
 type ImportAction = 'create' | 'update' | 'ignore';
 type RowGroup = 'review' | 'new' | 'invalid';
-interface RowDecision { action: ImportAction; matchCompanyId?: string }
+interface RowDecision { action: ImportAction; matchId?: string }
 const ROWS_PER_STEP = 50;
 const normalized = (value?: string): string => (value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en');
 
 @Component({
-  selector: 'hala-company-import',
+  selector: 'hala-directory-import',
   imports: [NgTemplateOutlet, OwnerPickerComponent],
   template: `
     <section class="import-box" aria-labelledby="import-title">
       <header>
-        <div><h2 id="import-title">استيراد شركات من ملف</h2>
+        <div><h2 id="import-title">{{ text.importTitle }}</h2>
           @if (!done()) { <p>الخطوة {{ step() }} من 3 · {{ stepLabel() }}</p> }</div>
         <button type="button" class="link quiet" (click)="close()">{{ done() ? 'إغلاق' : 'إلغاء' }}</button>
       </header>
@@ -26,20 +26,20 @@ const normalized = (value?: string): string => (value ?? '').normalize('NFKC').t
       @if (store.importPreview(); as preview) {
         @if (preview.status === 'committed') {
           @if (preview.result; as result) {
-            <p class="success" role="status">تم الاستيراد: {{ result.created }} جديدة، {{ result.updated }} محدّثة، {{ result.ignored }} متجاهلة. أُسندت {{ result.assigned }} شركة.</p>
+            <p class="success" role="status">تم الاستيراد: {{ result.created }} جديدة، {{ result.updated }} محدّثة، {{ result.ignored }} متجاهلة. {{ text.imported }} {{ result.assigned }} {{ text.unit }}.</p>
           }
         } @else {
           @if (processing()) {
             <p class="hint" role="status">بدأ الحفظ ولم يكتمل. إن تعارض صف مع تعديل أحدث، فغيّره إلى «تجاهل» ثم أكمل. ما حُفظ لن يتغير.</p>
           } @else {
             <div class="assign">
-              <div class="cell"><span>من سيتابع هذه الشركات؟</span>
+              <div class="cell"><span>{{ text.importOwners }}</span>
                 <hala-owner-picker label="الموظفون المسؤولون" [owners]="store.assignees()" [(selected)]="owners" />
-                @if (owners().length > 1) { <small>ستوزّع الشركات عليهم بالتناوب.</small> }
+                @if (owners().length > 1) { <small>{{ text.importShared }}</small> }
               </div>
               @if (countries().length > 1) {
-                <label class="cell">إسناد شركات دولة محددة فقط
-                  <select (change)="country.set(text($event))">
+                <label class="cell">{{ text.importCountry }}
+                  <select (change)="country.set(valueOf($event))">
                     <option value="">كل الدول</option>
                     @for (name of countries(); track name) { <option [value]="name" [selected]="name === country()">{{ name }}</option> }
                   </select>
@@ -53,7 +53,7 @@ const normalized = (value?: string): string => (value ?? '').normalize('NFKC').t
               <button type="button" [attr.aria-pressed]="group() === tab.key" (click)="showGroup(tab.key)">{{ tab.label }} <span class="count" [class.attention]="tab.key !== 'new' && tab.count > 0">{{ tab.count }}</span></button>
             }
           </div>
-          @if (group() === 'review' && groupRows().length) { <p class="note">تشبه شركات محفوظة أو صفوفًا أخرى في الملف. لن تُستورد ما لم تغيّر القرار.</p> }
+          @if (group() === 'review' && groupRows().length) { <p class="note">{{ text.importReview }}</p> }
 
           <ul class="rows">
             @if (conflict(); as row) { <li class="row stopped"><ng-container *ngTemplateOutlet="rowView; context: { $implicit: row }" /></li> }
@@ -76,7 +76,7 @@ const normalized = (value?: string): string => (value ?? '').normalize('NFKC').t
         <div class="mapping">
           @for (field of fields; track field.key) {
             <label class="cell"><span>{{ field.label }}@if (field.required) { <b> (مطلوب)</b> }</span>
-              <select (change)="mapColumn(field.key, text($event))">
+              <select (change)="mapColumn(field.key, valueOf($event))">
                 <option value="">{{ field.required ? 'اختر عمودًا' : 'بدون' }}</option>
                 @for (header of sheet.headers; track $index) { <option [value]="$index" [selected]="mapping()[field.key] === $index">{{ header }}</option> }
               </select>
@@ -95,27 +95,27 @@ const normalized = (value?: string): string => (value ?? '').normalize('NFKC').t
         </footer>
       } @else {
         <label class="drop file"><strong>{{ store.loading() ? 'جارٍ قراءة الملف…' : 'اختر ملف Excel أو CSV' }}</strong>
-          <span>حتى 500 صف و5 ميغابايت. يجب أن يحتوي على اسم الشركة والدولة.</span>
+          <span>حتى 500 صف و5 ميغابايت. {{ text.importNeeds }}</span>
           <input type="file" [accept]="accept" [disabled]="store.loading()" (change)="selectFile($event)" /></label>
       }
       @if (problem() || store.error(); as message) { <p class="error" role="alert">{{ message }}</p> }
     </section>
 
     <ng-template #rowView let-row>
-      <div class="info"><strong>{{ row.companyName || 'اسم غير متوفر' }}</strong>
-        <span>صف {{ row.rowNumber }} · {{ row.country || 'دولة غير متوفرة' }}@if (row.whatsapp) { · <bdi dir="ltr">{{ row.whatsapp }}</bdi> }</span>
+      <div class="info"><strong>{{ row.name || 'اسم غير متوفر' }}</strong>
+        <span>صف {{ row.rowNumber }}@if (row.country || countryRequired) { · {{ row.country || 'دولة غير متوفرة' }} }@if (row.whatsapp || (!countryRequired && row.email); as contact) { · <bdi dir="ltr">{{ contact }}</bdi> }</span>
         @if (row.reason) { <span class="reason">{{ row.reason }}</span> }
         @if (ownerNames().get(row.rowNumber); as owner) { <span class="owner">المسؤول: {{ owner }}</span> }
       </div>
       @if (row.status !== 'invalid') {
         <div class="choice">
-          <select [attr.aria-label]="'قرار ' + (row.companyName || 'الصف ' + row.rowNumber)" [disabled]="locked(row)" (change)="changeAction(row, text($event))">
+          <select [attr.aria-label]="'قرار ' + (row.name || 'الصف ' + row.rowNumber)" [disabled]="locked(row)" (change)="changeAction(row, valueOf($event))">
             @for (action of actionsFor(row); track action) { <option [value]="action" [selected]="decisionFor(row).action === action">{{ actionLabel(row, action) }}</option> }
           </select>
           @if (decisionFor(row).action === 'update' && row.candidates.length > 1) {
-            <select [attr.aria-label]="'السجل الذي سيُحدَّث للصف ' + row.rowNumber" [disabled]="processing()" (change)="changeMatch(row, text($event))">
-              @for (candidate of row.candidates; track candidate.company._id) {
-                <option [value]="candidate.company._id" [selected]="candidate.company._id === decisionFor(row).matchCompanyId">{{ candidate.company.companyName }} · {{ candidate.company.country }}</option>
+            <select [attr.aria-label]="'السجل الذي سيُحدَّث للصف ' + row.rowNumber" [disabled]="processing()" (change)="changeMatch(row, valueOf($event))">
+              @for (candidate of row.candidates; track candidate.record._id) {
+                <option [value]="candidate.record._id" [selected]="candidate.record._id === decisionFor(row).matchId">{{ candidate.record.name }}@if (candidate.record.country) { · {{ candidate.record.country }} }</option>
               }
             </select>
           }
@@ -123,8 +123,8 @@ const normalized = (value?: string): string => (value ?? '').normalize('NFKC').t
       }
       @if (row.candidates.length) {
         <details><summary>مقارنة مع المحفوظ</summary>
-          @for (candidate of row.candidates; track candidate.company._id) {
-            <p><strong>{{ candidate.company.companyName }}</strong> · {{ candidate.company.country }}</p>
+          @for (candidate of row.candidates; track candidate.record._id) {
+            <p><strong>{{ candidate.record.name }}</strong>@if (candidate.record.country) { · {{ candidate.record.country }} }</p>
             <ul>@for (difference of candidate.differences; track difference.field) {
               <li>{{ difference.field }}: المحفوظ «{{ difference.current || 'فارغ' }}»، وفي الملف «{{ difference.imported || 'فارغ' }}»</li>
             } @empty { <li>لا توجد فروق</li> }</ul>
@@ -166,15 +166,18 @@ const normalized = (value?: string): string => (value ?? '').normalize('NFKC').t
   `],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class CompanyImportComponent {
-  readonly store = inject(CompaniesStore);
+export class DirectoryImportComponent {
+  readonly directory = inject(DIRECTORY);
+  readonly text = this.directory.text;
+  readonly store = inject(DirectoryStore);
   readonly permissions = inject(PermissionsStore);
   readonly closed = output();
-  readonly fields = COMPANY_FIELDS;
+  readonly fields = this.directory.fields;
+  readonly countryRequired = this.fields.some(field => field.key === 'country' && field.required);
   readonly rowsPerStep = ROWS_PER_STEP;
   readonly accept = '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   readonly file = signal<File | null>(null);
-  readonly mapping = linkedSignal<ColumnMapping>(() => guessColumns(this.store.headerPreview()?.headers ?? []));
+  readonly mapping = linkedSignal<ColumnMapping>(() => guessColumns(this.fields, this.store.headerPreview()?.headers ?? []));
   readonly owners = signal<string[]>([]);
   readonly country = signal('');
   readonly problem = signal('');
@@ -221,8 +224,8 @@ export class CompanyImportComponent {
     return names;
   });
 
-  text(event: Event): string { return (event.target as HTMLSelectElement).value; }
-  private groupOf(row: CompanyImportRowView): RowGroup {
+  valueOf(event: Event): string { return (event.target as HTMLSelectElement).value; }
+  private groupOf(row: DirectoryImportRow): RowGroup {
     return row.status === 'new' || row.status === 'invalid' ? row.status : 'review';
   }
   showGroup(group: RowGroup): void { this.group.set(group); this.limit.set(ROWS_PER_STEP); }
@@ -234,40 +237,40 @@ export class CompanyImportComponent {
     this.file.set(file); this.decisions.set({}); this.problem.set('');
     await this.store.inspectFile(accountId, file);
   }
-  mapColumn(field: CompanyField, value: string): void {
+  mapColumn(field: string, value: string): void {
     this.problem.set('');
     this.mapping.update(({ [field]: _previous, ...rest }) => value === '' ? rest : { ...rest, [field]: Number(value) });
   }
   async preview(): Promise<void> {
     const file = this.file(); const accountId = this.store.accountId();
-    this.problem.set(mappingError(this.mapping()));
+    this.problem.set(mappingError(this.directory, this.mapping()));
     if (!file || !accountId || this.problem()) return;
     this.decisions.set({}); this.limit.set(ROWS_PER_STEP); this.country.set('');
-    await this.store.previewFile(accountId, file, this.mapping());
+    await this.store.previewFile(accountId, file, this.mapping() as Record<string, number>);
   }
 
-  decisionFor(row: CompanyImportRowView): RowDecision {
+  decisionFor(row: DirectoryImportRow): RowDecision {
     return this.decisions()[row.rowNumber] ?? { action: row.status === 'new' ? 'create' : 'ignore' };
   }
-  actionsFor(row: CompanyImportRowView): ImportAction[] {
+  actionsFor(row: DirectoryImportRow): ImportAction[] {
     if (row.status === 'new') return ['create', 'ignore'];
-    return row.candidates.length && this.permissions.can('companies:update', this.store.accountId() ?? undefined)
+    return row.candidates.length && this.permissions.can(this.directory.permissions.update, this.store.accountId() ?? undefined)
       ? ['ignore', 'update', 'create'] : ['ignore', 'create'];
   }
-  actionLabel(row: CompanyImportRowView, action: ImportAction): string {
-    return ({ create: row.status === 'new' ? 'إضافة' : 'إضافة كشركة منفصلة', update: 'تحديث المحفوظ', ignore: 'تجاهل' })[action];
+  actionLabel(row: DirectoryImportRow, action: ImportAction): string {
+    return ({ create: row.status === 'new' ? 'إضافة' : this.text.createSeparate, update: 'تحديث المحفوظ', ignore: 'تجاهل' })[action];
   }
   /** Once saving has started, only the row that stopped it can change, and only to "ignore". */
-  locked(row: CompanyImportRowView): boolean {
+  locked(row: DirectoryImportRow): boolean {
     return this.processing() && (this.decisionFor(row).action === 'ignore' || this.store.conflictRowNumber() !== row.rowNumber);
   }
-  changeAction(row: CompanyImportRowView, value: string): void {
+  changeAction(row: DirectoryImportRow, value: string): void {
     const action = value as ImportAction;
     this.decisions.update(current => ({ ...current, [row.rowNumber]: { action,
-      ...(action === 'update' ? { matchCompanyId: row.candidates[0]?.company._id } : {}) } }));
+      ...(action === 'update' ? { matchId: row.candidates[0]?.record._id } : {}) } }));
   }
-  changeMatch(row: CompanyImportRowView, matchCompanyId: string): void {
-    this.decisions.update(current => ({ ...current, [row.rowNumber]: { action: 'update', matchCompanyId } }));
+  changeMatch(row: DirectoryImportRow, matchId: string): void {
+    this.decisions.update(current => ({ ...current, [row.rowNumber]: { action: 'update', matchId } }));
   }
 
   async commit(): Promise<void> {
@@ -276,7 +279,7 @@ export class CompanyImportComponent {
     const ownerUserIds = this.owners().length ? this.owners() : this.processing() ? this.store.assignees().slice(0, 1).map(owner => owner._id) : [];
     if (!preview) return;
     if (!ownerUserIds.length) { this.problem.set('اختر موظفًا واحدًا على الأقل.'); return; }
-    const input: CompanyImportCommitInput = {
+    const input: DirectoryCommit = {
       decisions: preview.rows.map(row => ({ rowNumber: row.rowNumber, ...this.decisionFor(row) })),
       assignment: { ownerUserIds, ...(this.country() ? { country: this.country() } : {}) }
     };

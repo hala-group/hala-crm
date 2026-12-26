@@ -1,7 +1,7 @@
-export type CompanyPhoneResult = { phone: string } | { reason: string };
+export type DirectoryPhoneResult = { phone: string } | { reason: string };
 
 /** Normalizes an imported WhatsApp number to E.164, rejecting values whose country cannot be known. */
-export function parseCompanyPhone(value: string): CompanyPhoneResult {
+export function parseDirectoryPhone(value: string): DirectoryPhoneResult {
   let clean = value.normalize('NFKC')
     .replace(/[\u0660-\u0669]/g, digit => String(digit.charCodeAt(0) - 0x0660))
     .replace(/[\u06f0-\u06f9]/g, digit => String(digit.charCodeAt(0) - 0x06f0))

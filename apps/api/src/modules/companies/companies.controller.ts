@@ -5,7 +5,7 @@ import { companyAssignSchema, companyAssigneesQuerySchema, companyDeleteSchema, 
   companyImportPreviewSchema, companyListQuerySchema, idParamsSchema, type CompanyImportCommitInput } from '@hala/shared';
 import { CheckPolicy } from '../../common/check-policy.decorator.js';
 import { type AuthenticatedRequest } from '../../common/auth.types.js';
-import { COMPANY_IMPORT_MAX_BYTES } from './company-import-parser.js';
+import { IMPORT_MAX_BYTES } from '../directory/directory-import-parser.js';
 import { CompaniesService } from './companies.service.js';
 
 @ApiTags('companies')
@@ -60,7 +60,7 @@ export class CompaniesController {
 
   @Post('imports/preview')
   @CheckPolicy('companies:import')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: COMPANY_IMPORT_MAX_BYTES, files: 1, fields: 2, fieldSize: 8192 } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: IMPORT_MAX_BYTES, files: 1, fields: 2, fieldSize: 8192 } }))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Read a bounded CSV/XLSX file, map columns, and preview company matches without writing companies' })
   @ApiBody({ schema: { type: 'object', required: ['accountId', 'file'], properties: {

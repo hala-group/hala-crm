@@ -38,6 +38,9 @@ import { NavigationIconComponent } from './navigation-icon.component';
           @if (permissions.feature('companies-import') && (permissions.can('companies:read') || permissions.can('companies:read_all'))) {
             <a routerLink="/companies" [class.active]="section() === 'companies'" [attr.aria-current]="section() === 'companies' ? 'page' : null"><hala-navigation-icon name="companies" />الشركات</a>
           }
+          @if (permissions.feature('individuals-import') && (permissions.can('individuals:read') || permissions.can('individuals:read_all'))) {
+            <a routerLink="/individuals" [class.active]="section() === 'individuals'" [attr.aria-current]="section() === 'individuals' ? 'page' : null"><hala-navigation-icon name="individuals" />الأفراد</a>
+          }
           @if (permissions.feature('reports') && permissions.can('reports:read')) {
             <a routerLink="/reports" [class.active]="section() === 'reports'" [attr.aria-current]="section() === 'reports' ? 'page' : null"><hala-navigation-icon name="reports" />التقارير</a>
           }

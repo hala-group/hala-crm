@@ -8,6 +8,7 @@ export const PERMISSIONS = [
   'calls:read', 'calls:claim', 'calls:review',
   'followups:read', 'followups:read_all', 'followups:manage', 'followups:manage_all', 'followups:assign',
   'companies:read', 'companies:read_all', 'companies:import', 'companies:assign', 'companies:update', 'companies:delete',
+  'individuals:read', 'individuals:read_all', 'individuals:import', 'individuals:assign', 'individuals:update', 'individuals:delete',
   'emails:read', 'emails:send', 'emails:manage', 'emails:review',
   'reports:read', 'reports:export', 'reports:manage_settings',
   'audit:read', 'settings:manage'
@@ -26,6 +27,7 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, readonly Permission[]> = {
     'contacts:export', 'contacts:assign_owner', 'calls:read', 'calls:claim', 'calls:review',
     'followups:read', 'followups:read_all', 'followups:manage', 'followups:manage_all', 'followups:assign',
     'companies:read_all', 'companies:import', 'companies:assign', 'companies:update',
+    'individuals:read_all', 'individuals:import', 'individuals:assign', 'individuals:update',
     'emails:read', 'emails:send', 'emails:review',
     'reports:read', 'reports:export'
   ],
@@ -33,7 +35,7 @@ export const SYSTEM_ROLES: Record<SystemRoleKey, readonly Permission[]> = {
     'accounts:read',
     'conversations:read', 'conversations:read_all', 'conversations:archive', 'messages:send',
     'messages:send_media', 'contacts:read', 'contacts:update', 'calls:read', 'calls:claim',
-    'followups:read', 'followups:manage', 'companies:read', 'emails:read', 'emails:send'
+    'followups:read', 'followups:manage', 'companies:read', 'individuals:read', 'emails:read', 'emails:send'
   ],
   viewer: ['conversations:read_all', 'contacts:read', 'calls:read', 'followups:read']
 };

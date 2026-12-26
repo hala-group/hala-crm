@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, model } from '@angular/core';
 import { type CompanyAssigneeView } from '@hala/shared';
+import { DIRECTORY } from './directory';
 
 @Component({
   selector: 'hala-owner-picker',
@@ -9,7 +10,7 @@ import { type CompanyAssigneeView } from '@hala/shared';
         <label [class.on]="selected().includes(owner._id)">
           <input type="checkbox" [checked]="selected().includes(owner._id)" (change)="toggle(owner._id)" />{{ owner.name }}
         </label>
-      } @empty { <p>لا يوجد موظف يملك صلاحية الشركات على هذا الرقم.</p> }
+      } @empty { <p>{{ directory.text.noOwners }}</p> }
     </div>
   `,
   styles: [`
@@ -22,11 +23,12 @@ import { type CompanyAssigneeView } from '@hala/shared';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class OwnerPickerComponent {
+  readonly directory = inject(DIRECTORY);
   readonly owners = input.required<CompanyAssigneeView[]>();
   readonly label = input.required<string>();
   readonly selected = model.required<string[]>();
 
-  /** Keeps the displayed order, because companies are shared out in that order. */
+  /** Keeps the displayed order, because records are shared out in that order. */
   toggle(id: string): void {
     const chosen = this.selected();
     this.selected.set(this.owners().map(owner => owner._id)

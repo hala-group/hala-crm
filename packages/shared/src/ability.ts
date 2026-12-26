@@ -37,9 +37,16 @@ const accountActions: Partial<Record<Permission, [string, string, AccountLevel]>
   'companies:assign': ['assign', 'Company', 'view'],
   'companies:update': ['update', 'Company', 'view'],
   'companies:delete': ['delete', 'Company', 'manage'],
+  'individuals:read': ['read', 'Individual', 'view'],
+  'individuals:read_all': ['read_all', 'Individual', 'view'],
+  'individuals:import': ['import', 'Individual', 'view'],
+  'individuals:assign': ['assign', 'Individual', 'view'],
+  'individuals:update': ['update', 'Individual', 'view'],
+  'individuals:delete': ['delete', 'Individual', 'manage'],
   'reports:read': ['read', 'Report', 'view'],
   'reports:export': ['export', 'Report', 'view']
 };
+const importBatchSubjects: Record<string, string> = { Company: 'CompanyImportBatch', Individual: 'IndividualImportBatch' };
 export const isAccountPermission = (permission: Permission): boolean => Boolean(accountActions[permission]);
 
 const tenantActions: Partial<Record<Permission, [string, string]>> = {
@@ -79,7 +86,7 @@ export function defineAbilityFor(
     if (!allAccounts && accountIds.length === 0) continue;
     const conditions: Record<string, unknown> = { tenantId: user.tenantId };
     if (!allAccounts) conditions[resource === 'WhatsAppAccount' ? '_id' : 'accountId'] = { $in: accountIds };
-    if (permission === 'companies:read') conditions.ownerUserId = { $in: [user.id] };
+    if (permission === 'companies:read' || permission === 'individuals:read') conditions.ownerUserId = { $in: [user.id] };
     if (permission === 'followups:read' || permission === 'followups:manage') {
       conditions['ownerUserId'] = { $in: [user.id] };
     }
@@ -93,16 +100,17 @@ export function defineAbilityFor(
       if (!allAccounts) reportAccountConditions._id = { $in: accountIds };
       rules.push({ action: 'read', subject: 'ReportAccount', conditions: reportAccountConditions });
     }
-    if (resource === 'Company') rules.push({ action, subject: 'CompanyImportBatch', conditions: { ...conditions } });
+    const batchSubject = importBatchSubjects[resource];
+    if (batchSubject) rules.push({ action, subject: batchSubject, conditions: { ...conditions } });
     if (permission === 'conversations:read_all') {
       rules.push({ action: 'read', subject: resource, conditions: { ...conditions } });
     }
     if (permission === 'followups:read_all') {
       rules.push({ action: 'read', subject: resource, conditions: { ...conditions } });
     }
-    if (permission === 'companies:read_all') {
+    if (batchSubject && (permission === 'companies:read_all' || permission === 'individuals:read_all')) {
       rules.push({ action: 'read', subject: resource, conditions: { ...conditions } });
-      rules.push({ action: 'read', subject: 'CompanyImportBatch', conditions: { ...conditions } });
+      rules.push({ action: 'read', subject: batchSubject, conditions: { ...conditions } });
     }
     if (permission === 'followups:manage' || permission === 'followups:manage_all') {
       rules.push({ action: 'create', subject: resource, conditions: { ...conditions } });

@@ -17,7 +17,8 @@ export class PoliciesGuard implements CanActivate {
       'conversations:read': 'conversations:read_all',
       'followups:read': 'followups:read_all',
       'followups:manage': 'followups:manage_all',
-      'companies:read': 'companies:read_all'
+      'companies:read': 'companies:read_all',
+      'individuals:read': 'individuals:read_all'
     };
     const hasPermission = Boolean(principal && (principal.role.permissions.includes(permission) ||
       (impliedPermissions[permission] && principal.role.permissions.includes(impliedPermissions[permission]!))));

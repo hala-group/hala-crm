@@ -28,10 +28,10 @@ async function bootstrap(): Promise<void> {
   SwaggerModule.setup('docs', app, document);
 
   const { getModelToken } = await import('@nestjs/mongoose');
-  const { bootstrapTenant, completeFullAccessRoles } = await import('./modules/tenants/bootstrap-tenant.js');
+  const { addIndividualPermissions, bootstrapTenant, completeFullAccessRoles } = await import('./modules/tenants/bootstrap-tenant.js');
   try {
-    const updated = await completeFullAccessRoles(app.get(getModelToken('Role')));
-    if (updated) app.get(Logger).log(`Added new permissions to ${updated} owner and admin roles`);
+    const updated = await completeFullAccessRoles(app.get(getModelToken('Role'))) + await addIndividualPermissions(app.get(getModelToken('Role')));
+    if (updated) app.get(Logger).log(`Added new permissions to ${updated} system roles`);
   } catch (err) {
     app.get(Logger).error(`Role update failed: ${err instanceof Error ? err.message : String(err)}`);
   }

@@ -16,6 +16,7 @@ export const routes: Routes = [
       { path: 'calls', canActivate: [permissionGuard('calls:read')], loadComponent: () => import('./features/calls/calls.component').then(m => m.CallsComponent) },
       { path: 'follow-ups', canActivate: [permissionGuard('followups:read', 'follow-ups')], loadComponent: () => import('./features/follow-ups/follow-ups.component').then(m => m.FollowUpsComponent) },
       { path: 'companies', canActivate: [permissionGuard('companies:read', 'companies-import')], loadComponent: () => import('./features/companies/companies.component').then(m => m.CompaniesComponent) },
+      { path: 'individuals', canActivate: [permissionGuard('individuals:read', 'individuals-import')], loadComponent: () => import('./features/individuals/individuals.component').then(m => m.IndividualsComponent) },
       { path: 'reports', canActivate: [permissionGuard('reports:read', 'reports')], loadComponent: () => import('./features/reports/reports.component').then(m => m.ReportsComponent) },
       { path: 'settings', canActivate: [settingsGuard], loadComponent: () => import('./features/settings/settings.component').then(m => m.SettingsComponent) },
       {

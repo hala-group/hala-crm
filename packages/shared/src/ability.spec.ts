@@ -16,6 +16,16 @@ describe('role and account ability intersection', () => {
     expect(defineAbilityFor(user, { permissions: SYSTEM_ROLES.owner }, []).can('assign', item)).toBe(true);
   });
 
+  it('keeps companies and individuals permissions apart', () => {
+    const own = { tenantId: user.tenantId, accountId: 'a', ownerUserId: user.id };
+    const ability = defineAbilityFor(user, { permissions: ['individuals:read', 'individuals:import'] }, [{ accountId: 'a', level: 'view' }]);
+    expect(ability.can('read', subject('Individual', { ...own }))).toBe(true);
+    expect(ability.can('read', subject('Individual', { ...own, ownerUserId: 'user-2' }))).toBe(false);
+    expect(ability.can('read', subject('Individual', { ...own, accountId: 'b' }))).toBe(false);
+    expect(ability.can('import', subject('IndividualImportBatch', { ...own }))).toBe(true);
+    for (const resource of ['Company', 'CompanyImportBatch']) expect(ability.can('read', subject(resource, { ...own }))).toBe(false);
+  });
+
   it('limits an agent with view membership to reads on that account', () => {
     const ability = defineAbilityFor(user, { permissions: SYSTEM_ROLES.agent }, [{ accountId: 'account-1', level: 'view' }]);
     expect(ability.can('read', subject('Conversation', { tenantId: 'tenant-1', accountId: 'account-1', assignedUserId: null }))).toBe(true);

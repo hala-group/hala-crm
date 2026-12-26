@@ -14,7 +14,7 @@ import { AccountCommandService } from '../whatsapp-accounts/account-command.serv
 import { type WhatsAppAccountRecord } from '../whatsapp-accounts/account.schema.js';
 import { type ContactRecord, type ConversationRecord, type MediaRecord, type MessageRecord } from './inbox.schema.js';
 import { InboxService } from './inbox.service.js';
-import { type CompanyRecord } from '../companies/company.schema.js';
+import { type DirectoryRecord } from '../directory/directory.schema.js';
 
 type ConversationDoc = ConversationRecord & { _id: Types.ObjectId };
 type MessageDoc = MessageRecord & { _id: Types.ObjectId };
@@ -41,7 +41,8 @@ export class MessagesService {
     @Inject(AccountCommandService) private readonly commands: AccountCommandService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(RedisBusService) private readonly bus: RedisBusService,
-    @Optional() @InjectModel('Company') private readonly companies?: Model<CompanyRecord>
+    @Optional() @InjectModel('Company') private readonly companies?: Model<DirectoryRecord>,
+    @Optional() @InjectModel('Individual') private readonly individuals?: Model<DirectoryRecord>
   ) {}
 
   private async account(principal: Principal, id: string) {
@@ -73,28 +74,34 @@ export class MessagesService {
     return lidFirst.find(contact => used.has(contact._id.toString())) ?? lidFirst[0] ?? null;
   }
 
-  /** Carries an imported company's details to the contact on first outreach, without replacing existing values. */
-  private async applyCompanyDetails(principal: Principal, accountId: string,
+  /** Carries an imported company's or individual's details to the contact on first outreach, without replacing existing values. */
+  private async applyDirectoryDetails(principal: Principal, accountId: string,
     contact: ContactRecord & { _id: Types.ObjectId }): Promise<{ ownedBySender: boolean }> {
-    if (!this.companies || !contact.phoneE164 || !principal.ability.rulesFor('read', 'Company').length) return { ownedBySender: false };
-    const matches = await this.companies.find({ $and: [accessibleBy(principal.ability, 'read').ofType('Company'),
-      { accountId: new Types.ObjectId(accountId), normalizedWhatsApp: contact.phoneE164 }] }).limit(2).lean();
-    const company = matches.length === 1 ? matches[0] : undefined;
-    if (!company) return { ownedBySender: false };
+    if (!contact.phoneE164) return { ownedBySender: false };
+    const find = async (kind: 'company' | 'individual', subjectName: string, model?: Model<DirectoryRecord>) => {
+      if (!model || !principal.ability.rulesFor('read', subjectName).length) return [];
+      const records = await model.find({ $and: [accessibleBy(principal.ability, 'read').ofType(subjectName),
+        { accountId: new Types.ObjectId(accountId), normalizedWhatsApp: contact.phoneE164 }] }).limit(2).lean();
+      return records.map(record => ({ kind, record, name: record.companyName ?? record.fullName }));
+    };
+    const matches = (await Promise.all([find('company', 'Company', this.companies), find('individual', 'Individual', this.individuals)])).flat();
+    const match = matches.length === 1 ? matches[0] : undefined;
+    if (!match) return { ownedBySender: false };
+    const { kind, record, name } = match;
     const set: Record<string, unknown> = {};
-    if (!contact.displayName) set['displayName'] = company.companyName;
-    if (!contact.ownerUserId && company.ownerUserId) {
-      set['ownerUserId'] = company.ownerUserId; set['ownerUserName'] = company.ownerName;
+    if (!contact.displayName && name) set['displayName'] = name;
+    if (!contact.ownerUserId && record.ownerUserId) {
+      set['ownerUserId'] = record.ownerUserId; set['ownerUserName'] = record.ownerName;
     }
-    const addEmail = company.normalizedEmail && !contact.emails?.includes(company.normalizedEmail) ? company.normalizedEmail : undefined;
+    const addEmail = record.normalizedEmail && !contact.emails?.includes(record.normalizedEmail) ? record.normalizedEmail : undefined;
     if (Object.keys(set).length || addEmail) {
       await this.contacts.updateOne({ _id: contact._id }, { ...(Object.keys(set).length ? { $set: set } : {}),
         ...(addEmail ? { $addToSet: { emails: addEmail } } : {}) });
-      await this.audit.record(principal.id, 'contact.company.link', 'Contact', contact._id.toString(), {
-        accountId, companyId: company._id.toString(), fields: [...Object.keys(set), ...(addEmail ? ['emails'] : [])]
+      await this.audit.record(principal.id, `contact.${kind}.link`, 'Contact', contact._id.toString(), {
+        accountId, [`${kind}Id`]: record._id.toString(), fields: [...Object.keys(set), ...(addEmail ? ['emails'] : [])]
       });
     }
-    return { ownedBySender: company.ownerUserId?.toString() === principal.id };
+    return { ownedBySender: record.ownerUserId?.toString() === principal.id };
   }
 
   private async resolveConversation(principal: Principal, input: OutgoingMessageInput): Promise<ConversationDoc> {
@@ -112,7 +119,7 @@ export class MessagesService {
       catch { contact = await this.contacts.findOne({ waId }); }
     }
     if (!contact) throw new Error('Contact create failed');
-    const { ownedBySender } = await this.applyCompanyDetails(principal, input.accountId, contact);
+    const { ownedBySender } = await this.applyDirectoryDetails(principal, input.accountId, contact);
     let conversation = await this.conversations.findOne({ accountId: input.accountId, contactId: contact._id });
     if (!conversation) {
       try { conversation = await this.conversations.create({ tenantId: new Types.ObjectId(principal.tenantId),

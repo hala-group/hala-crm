@@ -13,6 +13,7 @@ import { messagePushInstallationSchema } from './message-push/message-push.schem
 import { followUpSchema } from './follow-ups/follow-up.schema.js';
 import { followUpDailySummarySchema } from './follow-ups/follow-up-summary.schema.js';
 import { companySchema, companyImportBatchSchema } from './companies/company.schema.js';
+import { individualSchema, individualImportBatchSchema } from './individuals/individual.schema.js';
 import { reportSettingsSchema } from './reports/report-settings.schema.js';
 import { emailMailboxSchema, emailMessageSchema } from './emails/email.schema.js';
 
@@ -40,6 +41,8 @@ export const modelDefinitions = [
   { name: 'FollowUpDailySummary', schema: followUpDailySummarySchema },
   { name: 'Company', schema: companySchema },
   { name: 'CompanyImportBatch', schema: companyImportBatchSchema },
+  { name: 'Individual', schema: individualSchema },
+  { name: 'IndividualImportBatch', schema: individualImportBatchSchema },
   { name: 'ReportSettings', schema: reportSettingsSchema },
   { name: 'EmailMailbox', schema: emailMailboxSchema },
   { name: 'EmailMessage', schema: emailMessageSchema }

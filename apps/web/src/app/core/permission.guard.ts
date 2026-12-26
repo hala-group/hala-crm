@@ -13,6 +13,7 @@ export const permissionGuard = (permission: Permission, feature?: FeatureKey): C
     return permissions.can(permission) || permissions.can('conversations:read_all') ? true : router.createUrlTree(['/dashboard']);
   }
   const allowed = permissions.can(permission) || (permission === 'companies:read' && permissions.can('companies:read_all')) ||
+    (permission === 'individuals:read' && permissions.can('individuals:read_all')) ||
     (permission === 'followups:read' && permissions.can('followups:read_all'));
   return allowed && (!feature || permissions.feature(feature)) ? true : router.createUrlTree(['/access-denied']);
 };

@@ -25,6 +25,7 @@ import { CloudWebhookModule } from './modules/cloud-webhook/cloud-webhook.module
 import { MessagePushModule } from './modules/message-push/message-push.module.js';
 import { FollowUpsModule } from './modules/follow-ups/follow-ups.module.js';
 import { CompaniesModule } from './modules/companies/companies.module.js';
+import { IndividualsModule } from './modules/individuals/individuals.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { EmailsModule } from './modules/emails/emails.module.js';
 import { tenantContextMiddleware } from './common/tenant-context.js';
@@ -50,6 +51,7 @@ import { tenantContextMiddleware } from './common/tenant-context.js';
     MessagePushModule,
     FollowUpsModule,
     CompaniesModule,
+    IndividualsModule,
     ReportsModule,
     EmailsModule,
     AuditModule,

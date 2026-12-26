@@ -6,7 +6,8 @@ import { runInTenant } from '../../common/tenant-context.js';
 import { roleSchema, type RoleRecord } from '../roles/role.schema.js';
 import { completeFullAccessRoles } from '../tenants/bootstrap-tenant.js';
 import { accountSchema } from '../whatsapp-accounts/account.schema.js';
-import { companyImportBatchSchema, type CompanyRecord, companySchema } from './company.schema.js';
+import { type DirectoryRecord } from '../directory/directory.schema.js';
+import { companyImportBatchSchema, companySchema } from './company.schema.js';
 import { CompaniesService } from './companies.service.js';
 
 const id = () => new Types.ObjectId().toString();
@@ -16,14 +17,14 @@ describe('deleting companies', () => {
   const account = id(); const hiddenAccount = id();
   const record = vi.fn(async () => undefined);
   let mongo: MongoMemoryServer; let connection: mongoose.Connection;
-  let companies: Model<CompanyRecord>; let service: CompaniesService;
+  let companies: Model<DirectoryRecord>; let service: CompaniesService;
 
   beforeAll(async () => {
     mongo = await MongoMemoryServer.create({ instance: { launchTimeout: 120_000 } });
     connection = await mongoose.createConnection(mongo.getUri()).asPromise();
-    companies = connection.model<CompanyRecord>('Company', companySchema);
+    companies = connection.model<DirectoryRecord>('Company', companySchema);
     service = Object.create(CompaniesService.prototype) as CompaniesService;
-    Reflect.set(service, 'companies', companies);
+    Reflect.set(service, 'records', companies);
     Reflect.set(service, 'batches', connection.model('CompanyImportBatch', companyImportBatchSchema));
     Reflect.set(service, 'accounts', connection.model('WhatsAppAccount', accountSchema));
     Reflect.set(service, 'audit', { record });

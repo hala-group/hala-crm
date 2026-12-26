@@ -59,6 +59,13 @@ import { NavigationIconComponent } from '../../layout/navigation-icon.component'
             <span>ابحث في الشركات المسندة وابدأ التواصل معها.</span>
           </a>
         }
+        @if (permissions.feature('individuals-import') && (permissions.can('individuals:read') || permissions.can('individuals:read_all'))) {
+          <a class="card" routerLink="/individuals">
+            <span class="icon-wrap" aria-hidden="true"><hala-navigation-icon name="individuals" /></span>
+            <strong>الأفراد</strong>
+            <span>ابحث في الأفراد المسندين إليك وابدأ التواصل معهم.</span>
+          </a>
+        }
         @if (permissions.feature('reports') && permissions.can('reports:read')) {
           <a class="card" routerLink="/reports">
             <span class="icon-wrap" aria-hidden="true"><hala-navigation-icon name="reports" /></span>

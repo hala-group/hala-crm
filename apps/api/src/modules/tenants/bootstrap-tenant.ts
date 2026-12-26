@@ -18,6 +18,19 @@ export async function completeFullAccessRoles(roles: Model<RoleRecord>): Promise
   return result.modifiedCount;
 }
 
+/** System roles cannot be edited, so existing supervisors and agents receive the individuals permissions of their default role here. */
+export async function addIndividualPermissions(roles: Model<RoleRecord>): Promise<number> {
+  let updated = 0;
+  for (const key of ['supervisor', 'agent'] as const) {
+    const permissions = SYSTEM_ROLES[key].filter(permission => permission.startsWith('individuals:'));
+    // The native collection skips the tenant plugin on purpose, as above.
+    const result = await roles.collection.updateMany({ isSystem: true, key, permissions: { $not: { $all: permissions } } },
+      { $addToSet: { permissions: { $each: permissions } }, $set: { updatedAt: new Date() } });
+    updated += result.modifiedCount;
+  }
+  return updated;
+}
+
 export async function bootstrapTenant(models: BootstrapModels, input: BootstrapInput): Promise<string> {
   let tenant = await models.tenants.findOne({ slug: input.slug });
   if (!tenant) tenant = await models.tenants.create({ slug: input.slug, name: input.name });
