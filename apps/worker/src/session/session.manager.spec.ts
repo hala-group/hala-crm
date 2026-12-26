@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BAILEYS_CAPABILITIES, type HistorySyncTarget, type ProviderAccount, type ProviderEvent, type ProviderSession, type WhatsAppProvider } from '@hala/shared';
 import { type Lease, type LeaseBackend, LeaseService } from './lease.service.js';
 import { SessionManager, type SessionAccount, type SessionRepository } from './session.manager.js';
@@ -16,7 +16,7 @@ class MemoryLeaseBackend implements LeaseBackend {
   }
   async renew(lease: Lease): Promise<boolean> { return this.leases.get(lease.accountId)?.fencingToken === lease.fencingToken; }
   async release(lease: Lease): Promise<boolean> {
-    if (!(await this.renew(lease))) return false;
+    if (this.leases.get(lease.accountId)?.fencingToken !== lease.fencingToken) return false;
     this.leases.delete(lease.accountId);
     return true;
   }
@@ -48,7 +48,104 @@ class FakeProvider implements WhatsAppProvider {
   async logout(account: ProviderAccount): Promise<void> { this.auth.delete(account.id); }
 }
 
+/** Leases that end unless renewed, on a clock the test controls. */
+class ExpiringLeaseBackend extends MemoryLeaseBackend {
+  now = 0;
+  private readonly expiry = new Map<string, number>();
+  private async expire(accountId: string): Promise<void> {
+    const lease = await super.current(accountId);
+    if (lease && (this.expiry.get(accountId) ?? 0) <= this.now) await super.release(lease);
+  }
+  override async acquire(accountId: string, workerId: string, ttlMs = 30_000): Promise<Lease | null> {
+    await this.expire(accountId);
+    const lease = await super.acquire(accountId, workerId);
+    if (lease) this.expiry.set(accountId, this.now + ttlMs);
+    return lease;
+  }
+  override async renew(lease: Lease, ttlMs = 30_000): Promise<boolean> {
+    await this.expire(lease.accountId);
+    if (!(await super.renew(lease))) return false;
+    this.expiry.set(lease.accountId, this.now + ttlMs);
+    return true;
+  }
+}
+
 describe('distributed WhatsApp sessions', () => {
+  it('keeps every number connected while a slow start is still opening the others', async () => {
+    const accounts: SessionAccount[] = Array.from({ length: 8 }, (_, index) => ({
+      id: `slow-${index}`, tenantId: 'tenant-1', provider: 'baileys', desiredState: 'connected' }));
+    const repository: SessionRepository = { desiredAccounts: async () => [...accounts],
+      get: async id => accounts.find(account => account.id === id) ?? null, update: async () => {}, clearAuth: async () => {} };
+    const backend = new ExpiringLeaseBackend();
+    let opened = 0;
+    class SlowProvider extends FakeProvider {
+      override async open(target: ProviderAccount, fence: number, emit: (event: ProviderEvent) => Promise<void>): Promise<ProviderSession> {
+        opened++;
+        // Each number takes 20 seconds, with the renewal timer firing every 10.
+        for (let step = 0; step < 2; step++) { backend.now += 10_000; await manager.renewLeases(); }
+        return super.open(target, fence, emit);
+      }
+    }
+    const provider = new SlowProvider();
+    const manager: SessionManager = new SessionManager(new LeaseService(backend, 'slow-worker', 30_000), repository, provider,
+      { publish: async () => {} }, 10);
+    await manager.tick();
+    await manager.renewLeases();
+    await manager.tick();
+    expect(manager.size).toBe(8);
+    expect(opened).toBe(8);
+    await manager.stop();
+  });
+  it('closes a session whose lease was lost, and reopens it only after closing ends', async () => {
+    const account: SessionAccount = { id: 'lost-account', tenantId: 'tenant-1', provider: 'baileys', desiredState: 'connected' };
+    const repository: SessionRepository = { desiredAccounts: async () => [account], get: async () => account,
+      update: async () => {}, clearAuth: async () => {} };
+    const backend = new ExpiringLeaseBackend();
+    let finishDrain = () => {};
+    class DrainingProvider extends FakeProvider {
+      override async open(target: ProviderAccount, fence: number, emit: (event: ProviderEvent) => Promise<void>): Promise<ProviderSession> {
+        const session = await super.open(target, fence, emit);
+        return { ...session, drain: () => new Promise<void>(resolve => { finishDrain = resolve; }) };
+      }
+    }
+    const provider = new DrainingProvider();
+    const manager = new SessionManager(new LeaseService(backend, 'lost-worker', 30_000), repository, provider,
+      { publish: async () => {} }, 10);
+    await manager.tick();
+    backend.now += 30_001;
+    await manager.renewLeases();
+    expect(manager.owns(account.id)).toBe(false);
+    await manager.tick();
+    expect(manager.owns(account.id)).toBe(false);
+    finishDrain();
+    await vi.waitFor(() => expect(provider.live.size).toBe(0));
+    await manager.tick();
+    expect(manager.owns(account.id)).toBe(true);
+    const stopped = manager.stop();
+    finishDrain();
+    await stopped;
+  });
+  it('still renews the other numbers when one renewal fails', async () => {
+    const accounts: SessionAccount[] = ['fails', 'works'].map(id => ({ id, tenantId: 'tenant-1', provider: 'baileys', desiredState: 'connected' }));
+    const repository: SessionRepository = { desiredAccounts: async () => [...accounts],
+      get: async id => accounts.find(account => account.id === id) ?? null, update: async () => {}, clearAuth: async () => {} };
+    const renewed: string[] = [];
+    class FailingBackend extends MemoryLeaseBackend {
+      override async renew(lease: Lease): Promise<boolean> {
+        if (lease.accountId === 'fails') throw new Error('redis unavailable');
+        renewed.push(lease.accountId);
+        return super.renew(lease);
+      }
+      override async release(): Promise<boolean> { return true; }
+    }
+    const manager = new SessionManager(new LeaseService(new FailingBackend(), 'worker', 30_000), repository, new FakeProvider(),
+      { publish: async () => {} }, 10);
+    await manager.tick();
+    await expect(manager.renewLeases()).rejects.toThrow('redis unavailable');
+    expect(renewed).toEqual(['works']);
+    expect(manager.size).toBe(2);
+    await manager.stop();
+  });
   it('requests older history without closing the active session', async () => {
     const account: SessionAccount = { id: 'history-account', tenantId: 'tenant-1', provider: 'baileys', desiredState: 'connected' };
     const repository: SessionRepository = { desiredAccounts: async () => [account], get: async () => account,

@@ -16,7 +16,10 @@ export class SessionManager {
   private readonly running = new Map<string, RunningSession>();
   private readonly retryAfter = new Map<string, number>();
   private readonly failures = new Map<string, number>();
+  private readonly opening = new Map<string, Lease>();
+  private readonly closing = new Map<string, Lease>();
   private busy = false;
+  private renewing = false;
   constructor(
     private readonly leases: LeaseService,
     private readonly repository: SessionRepository,
@@ -37,6 +40,7 @@ export class SessionManager {
   }
 
   private async emit(event: ProviderEvent): Promise<void> {
+    const source = this.running.get(event.accountId);
     if (event.type === 'wa.connection' && event.status === 'connected') {
       this.failures.delete(event.accountId);
       this.retryAfter.delete(event.accountId);
@@ -50,6 +54,8 @@ export class SessionManager {
     await this.events.publish(event);
     if (event.type === 'wa.connection' && (event.status === 'disconnected' || event.status === 'logged_out' || event.status === 'error')) {
       queueMicrotask(() => {
+        // The number may have been reopened while this event was being stored.
+        if (source && this.running.get(event.accountId) !== source) return;
         void this.close(event.accountId, event.status === 'logged_out').then(() => {
           if (event.status !== 'logged_out') void this.tick();
         });
@@ -57,13 +63,31 @@ export class SessionManager {
     }
   }
 
+  /** Runs on its own timer: opening many numbers can take longer than a lease lasts. */
+  async renewLeases(): Promise<void> {
+    if (this.renewing) return;
+    this.renewing = true;
+    try {
+      const results = await Promise.allSettled([
+        ...[...this.opening.values(), ...this.closing.values()].map(lease => this.leases.renew(lease)),
+        ...[...this.running].map(async ([id, entry]) => {
+          if (await this.leases.renew(entry.lease) || this.running.get(id) !== entry) return;
+          // Closing can wait for messages and history, which must not hold up the other renewals.
+          void this.close(id, false).catch(() => {});
+        })
+      ]);
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+    } finally { this.renewing = false; }
+  }
+
   async tick(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
-      for (const [id, entry] of this.running) {
+      for (const id of this.running.keys()) {
         const current = await this.repository.get(id);
-        if (!current || current.desiredState !== 'connected' || !(await this.leases.renew(entry.lease))) {
+        if (!current || current.desiredState !== 'connected') {
           await this.close(id, false);
         }
       }
@@ -72,9 +96,10 @@ export class SessionManager {
       for (const account of desired.sort(() => Math.random() - 0.5)) {
         if (this.running.size >= this.capacity) break;
         const provider = this.providerFor(account);
-        if (!provider || this.running.has(account.id) || (this.retryAfter.get(account.id) ?? 0) > Date.now()) continue;
+        if (!provider || this.running.has(account.id) || this.closing.has(account.id) || (this.retryAfter.get(account.id) ?? 0) > Date.now()) continue;
         const lease = await this.leases.acquire(account.id);
         if (!lease) continue;
+        this.opening.set(account.id, lease);
         try {
           let accepting = true;
           let terminalDuringOpen: 'logged_out' | 'error' | null = null;
@@ -94,7 +119,7 @@ export class SessionManager {
           this.failures.set(account.id, failures);
           this.retryAfter.set(account.id, Date.now() + Math.min(60_000, 1000 * 2 ** Math.min(failures, 6)) + Math.random() * 1000);
           await this.emit({ type: 'wa.connection', accountId: account.id, tenantId: account.tenantId, status: 'error', error: 'Connection failed' });
-        }
+        } finally { this.opening.delete(account.id); }
       }
     } finally { this.busy = false; }
   }
@@ -165,12 +190,15 @@ export class SessionManager {
     const entry = this.running.get(id);
     if (!entry) return;
     this.running.delete(id);
-    // Events are accepted only until deactivation, so release held messages first. A lost lease still rejects them.
-    try { await entry.session.drain?.(); }
-    finally { entry.deactivate(); }
-    try { await entry.session.close(); }
-    finally { await this.leases.release(entry.lease); }
-    if (loggedOut) await this.repository.clearAuth(entry.account);
+    this.closing.set(id, entry.lease);
+    try {
+      // Events are accepted only until deactivation, so release held messages first. A lost lease still rejects them.
+      try { await entry.session.drain?.(); }
+      finally { entry.deactivate(); }
+      try { await entry.session.close(); }
+      finally { await this.leases.release(entry.lease); }
+      if (loggedOut) await this.repository.clearAuth(entry.account);
+    } finally { this.closing.delete(id); }
   }
 
   async stop(): Promise<void> {

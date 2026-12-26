@@ -37,6 +37,7 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
   private callWorker?: Worker<ProviderCallEvent>;
   private manager?: SessionManager;
   private timer?: NodeJS.Timeout;
+  private leaseTimer?: NodeJS.Timeout;
   private followUpTimer?: NodeJS.Timeout;
   private emailTimer?: NodeJS.Timeout;
   constructor(@Optional() @Inject(TracerService) private readonly tracer?: TracerService) {}
@@ -175,6 +176,12 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
         }
       } catch { this.tracer?.counter('hala_status_errors')?.increment(); }
     });
+    const reconcileEveryMs = Math.min(10_000, Math.floor(env.LEASE_TTL_MS / 3));
+    // Started before the first number opens, because opening all of them can outlast a lease.
+    this.leaseTimer = setInterval(() => { void this.manager?.renewLeases().catch(error => {
+      this.tracer?.counter('hala_session_errors')?.increment();
+      this.logger.error('Lease renewal failed', error instanceof Error ? error.stack : error);
+    }); }, reconcileEveryMs);
     await new Promise(resolve => setTimeout(resolve, Math.random() * 1500));
     await this.manager.tick();
     const followUpReminders = new FollowUpReminderProcessor(mongo, async event => {
@@ -191,7 +198,7 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => { void this.manager?.tick().then(() => {
       this.tracer?.gauge('hala_active_sessions', { kind: 'additive' })?.setValue(this.manager?.size ?? 0);
       this.tracer?.gauge('hala_average_connection_age_ms', { kind: 'ratio' })?.setValue(this.manager?.averageConnectionAgeMs ?? 0);
-    }).catch(error => { this.tracer?.counter('hala_session_errors')?.increment(); this.logger.error('Session reconciliation failed', error instanceof Error ? error.stack : error); }); }, Math.min(10_000, Math.floor(env.LEASE_TTL_MS / 3)));
+    }).catch(error => { this.tracer?.counter('hala_session_errors')?.increment(); this.logger.error('Session reconciliation failed', error instanceof Error ? error.stack : error); }); }, reconcileEveryMs);
     this.logger.log(`Worker ${workerId} started`);
   }
 
@@ -204,6 +211,7 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     await this.avatarWorker?.close();
     // Sessions hand over their last messages while closing, so the queues must still be open.
     await this.manager?.stop();
+    if (this.leaseTimer) clearInterval(this.leaseTimer);
     await this.inboundWorker?.close();
     await this.historyMediaWorker?.close();
     await this.callWorker?.close();

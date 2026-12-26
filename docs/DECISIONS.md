@@ -410,3 +410,10 @@
 - Protobuf saves the app state sync keys' bytes as base64 text, and the auth store returned that text unchanged. WhatsApp state could then be read only during the first session of a number, so contact names and labels stopped syncing after any reconnection. The store now rebuilds the key on read. Keys already saved are intact, so no number needs linking again.
 - Contacts and labels are read 30 seconds after a connection opens, for one number at a time, and at most once an hour for labels after a failed attempt. The first release repeated the full label read on every reconnection, which added load while the hosted worker was already short of CPU and memory.
 - The worker logs why such a read failed, without links or content, because Baileys reports it only as a warning.
+
+### Lease renewal while numbers open (2026-12-26)
+
+- Leases were renewed by the same pass that opens numbers, and the renewal timer started only after the first pass. When several numbers opened slowly after a restart, the first leases passed `LEASE_TTL_MS`, so those numbers were closed and reconnected.
+- Renewal now has its own timer, which starts before the first number opens. It covers numbers that are still opening, and a slow number no longer delays the others.
+- A lost lease still closes its session immediately. The account is not opened again by the same worker until the old session has finished closing.
+- During shutdown, renewal continues until every session is closed, so another worker cannot take over a session that is still handing over messages.
