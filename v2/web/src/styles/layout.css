@@ -3384,6 +3384,21 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--stripe-ink);
+  overflow-wrap: anywhere;
+}
+
+/* A Latin name reads from the left, but stays on the side of the lines around it. */
+.inbox-thread-name,
+.team-member-name,
+.order-service-name,
+.orders-pkg-name {
+  text-align: right;
+}
+
+.inbox-thread-who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
 .inbox-thread-phone {
@@ -10682,8 +10697,9 @@
 
 .inbox-labels.has-names {
   flex-wrap: wrap;
-  gap: 2px 10px;
+  gap: 2px 12px;
   max-width: none;
+  margin-top: 2px;
   font-size: 12px;
   color: var(--stripe-ink-secondary);
 }

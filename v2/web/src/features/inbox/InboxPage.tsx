@@ -998,7 +998,7 @@ export function InboxPage() {
                           name={activeHasName ? activeConversation.contactName : ''}
                           size="sm"
                         />
-                        <div style={{ minWidth: 0 }}>
+                        <div className="inbox-thread-who">
                           {activeHasName ? (
                             <>
                               <div className="inbox-thread-name" dir="auto">
@@ -1043,7 +1043,7 @@ export function InboxPage() {
                             </>
                           )}
                           {accountOptions.length > 1 && replyAccountName && (
-                            <div className="inbox-thread-phone">الرد من: {replyAccountName}</div>
+                            <div className="inbox-thread-phone">الرد من: <bdi>{replyAccountName}</bdi></div>
                           )}
                           <LabelDots labels={labelsOf.get(activeConversation.id)} showNames />
                         </div>
