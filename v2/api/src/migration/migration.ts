@@ -19,10 +19,12 @@ import { LeadNote, LeadNoteType } from '../modules/leads/entities/lead-note.enti
 import { Lead } from '../modules/leads/entities/lead.entity';
 import { Tenant } from '../modules/tenants/entities/tenant.entity';
 import { User, UserRole } from '../modules/users/entities/user.entity';
-import { WhatsappAccount, WhatsAppAccountStatus } from '../modules/whatsapp/entities/whatsapp-account.entity';
+import { WhatsappAccount, WhatsAppAccountStatus, WhatsAppConnection } from '../modules/whatsapp/entities/whatsapp-account.entity';
+import { WhatsappAuthKey } from '../modules/whatsapp/entities/whatsapp-engine.entities';
 import { Choices, completeChoices, openQuestions } from './choices';
 import type { LegacyFiles } from './legacy-files';
 import { addressOf, cut, derivedId, HIDDEN_TYPES, idOf, isNoPerson, mediaFileOf, messageOf, NOT_SENT, optionalId } from './mapping';
+import { linkedPhoneOf, sessionKeysOf, sessionText } from './sessions';
 import type { Old, Source } from './source';
 
 const BATCH = 500;
@@ -39,6 +41,8 @@ export interface MigrationOptions {
   choices: Partial<Choices>;
   /** The slug of the company to move. Needed when the old database has several. */
   company?: string;
+  /** Moves the users and the numbers with their links to the phones, and nothing else. The engine of the current system must be stopped. */
+  onlyUsersAndNumbers?: boolean;
   /** `null` leaves the files out, for a trial. */
   files: LegacyFiles | null;
   store: FileStore;
@@ -84,6 +88,8 @@ export class Migration {
   private choices!: Choices;
   private readonly domainIds = new Map<string, string>();
   private readonly accounts = new Map<string, Old>();
+  /** The phone of each number whose link is moved, by the ID of the number. */
+  private readonly linked = new Map<string, string>();
   /** Old user IDs to those in v2, where the first administrator may exist already. */
   private readonly userIds = new Map<string, string>();
   private readonly people = new Map<string, Person>();
@@ -108,6 +114,12 @@ export class Migration {
         if (this.report.questions.length) return this.report;
         if (this.mode === 'copy') await this.assertNotInUse();
       }
+      if (this.options.onlyUsersAndNumbers) {
+        await this.findLinks();
+        await this.settings(company, scope);
+        await this.sessions();
+        return this.report;
+      }
       await this.settings(company, scope);
       await this.contacts(scope);
       const copied = await this.files(scope);
@@ -129,8 +141,11 @@ export class Migration {
   }
 
   private async ask(scope: Old): Promise<void> {
-    const { source, choices } = this.options;
+    const { source, onlyUsersAndNumbers } = this.options;
     const accounts = await source.all('whatsapp_accounts', scope);
+    const choices: Partial<Choices> = onlyUsersAndNumbers
+      ? { ...this.options.choices, numbers: Object.fromEntries(accounts.map(({ _id, label }) => [idOf(_id), { label, domain: label }])) }
+      : this.options.choices;
     for (const account of accounts) this.accounts.set(idOf(account._id), account);
     const roles = await source.all('roles', scope);
     const used = new Set((await source.ids('users', 'roleId', scope)).map(idOf));
@@ -142,7 +157,7 @@ export class Migration {
         conversations: await source.count('conversations', { ...scope, accountId: _id }),
       }))),
       roles: roles.filter(({ _id }) => used.has(idOf(_id))).map(({ key, name }) => key ?? name),
-      hasMailbox: (await source.count('email_mailboxes', scope)) > 0,
+      hasMailbox: !onlyUsersAndNumbers && (await source.count('email_mailboxes', scope)) > 0,
     });
     this.report.choices = this.choices;
     this.report.questions = openQuestions(this.choices);
@@ -256,15 +271,79 @@ export class Migration {
     const isFirst = new Set<string>();
     await this.putAll(WhatsappAccount, [...this.accounts].map(([id, account]): Doc => {
       const domain_id = this.domainOf(id);
-      const is_default = !account.isDisabled && !isFirst.has(domain_id) && Boolean(isFirst.add(domain_id));
+      const isOff = account.isDisabled || (this.options.onlyUsersAndNumbers && account.desiredState === 'disconnected');
+      const is_default = !isOff && !isFirst.has(domain_id) && Boolean(isFirst.add(domain_id));
       if (account.provider !== 'baileys') this.note('numbers of the Meta API (they are linked by QR code in v2)');
       const digits = String(account.phoneNumber ?? account.ownJid ?? '').split(/[:@]/)[0].replace(/\D/g, '');
+      const phone = this.linked.get(id) ?? (digits ? `+${digits}` : null);
+      // The engine refuses a phone that another number holds, and unlinks it.
+      const isTaken = !this.linked.has(id) && [...this.linked.values()].includes(phone ?? '');
       return [id, {
-        tenant_id: this.tenantId, domain_id, name: cut(account.label, 100) ?? id, phone_number: digits ? `+${digits}` : null, is_default,
-        status: account.isDisabled ? WhatsAppAccountStatus.INACTIVE : WhatsAppAccountStatus.ACTIVE, created_at: account.createdAt,
+        tenant_id: this.tenantId, domain_id, name: cut(account.label, 100) ?? id, phone_number: isTaken ? null : phone, is_default,
+        status: isOff ? WhatsAppAccountStatus.INACTIVE : WhatsAppAccountStatus.ACTIVE, created_at: account.createdAt,
       }];
     }), true);
     await this.access(users, roles, scope);
+  }
+
+  /** Finds the numbers that are linked to a phone. */
+  private async findLinks(): Promise<void> {
+    const { source, oldSecrets } = this.options;
+    if (!oldSecrets || !this.options.newSecrets) throw new Error('OLD_ENCRYPTION_KEY and WHATSAPP_ENCRYPTION_KEY are needed for the links of the numbers');
+    const latest = [...this.accounts].sort(([, a], [, b]) => (b.lastConnectedAt?.getTime() ?? 0) - (a.lastConnectedAt?.getTime() ?? 0));
+    for (const [id, account] of latest) {
+      const [credentials] = await source.all('wa_auth_states', { accountId: account._id, key: 'creds' });
+      if (!credentials || account.provider !== 'baileys' || account.status === 'logged_out') {
+        this.note('numbers without a link (they need a QR code)');
+        continue;
+      }
+      let phone: string | null;
+      try {
+        phone = linkedPhoneOf(sessionText(credentials.valueEnc, oldSecrets));
+      } catch {
+        this.problem('session_cannot_be_read', id);
+        continue;
+      }
+      if (!phone) this.note('numbers without a link (they need a QR code)');
+      else if ([...this.linked.values()].includes(phone)) this.note('older links of a phone that another number holds');
+      else this.linked.set(id, phone);
+    }
+    this.report.moved.linked_numbers = this.linked.size;
+  }
+
+  /** Copies the keys of the links. Only then are the numbers marked as linked, so that the engine never opens half a session. */
+  private async sessions(): Promise<void> {
+    const { source, database, oldSecrets, newSecrets } = this.options;
+    const { collection } = database.modelOf(WhatsappAuthKey);
+    const ready: string[] = [];
+    for (const id of this.linked.keys()) {
+      const own = { tenant_id: new Types.ObjectId(this.tenantId), whatsapp_account_id: new Types.ObjectId(id) };
+      const texts = new Map<string, string>();
+      for await (const { key, valueEnc } of source.read('wa_auth_states', { accountId: this.accounts.get(id)!._id })) {
+        try {
+          texts.set(key, sessionText(valueEnc, oldSecrets!));
+        } catch {
+          this.note('keys of a link that the current system cannot read either');
+        }
+      }
+      const keys = sessionKeysOf(texts);
+      this.report.moved.session_keys = (this.report.moved.session_keys ?? 0) + keys.size;
+      if (this.mode === 'check') continue;
+      if (this.mode === 'copy') {
+        await collection.deleteMany(own);
+        const docs = [...keys].map(([key, text]) => ({ ...own, key, value: newSecrets!.encrypt(text) }));
+        for (let start = 0; start < docs.length; start += BATCH) await collection.insertMany(docs.slice(start, start + BATCH), { ordered: false });
+      }
+      let same = 0;
+      for await (const { key, value } of collection.find(own)) if (newSecrets!.decrypt(value) === keys.get(key)) same++;
+      if (same === keys.size) ready.push(id);
+      else this.problem('session_not_complete', id);
+    }
+    if (this.mode !== 'copy' || Object.keys(this.report.problems).length) return;
+    await database.modelOf(WhatsappAccount).collection.updateMany(
+      { _id: { $in: ready.map((id) => new Types.ObjectId(id)) } },
+      { $set: { connection: WhatsAppConnection.RECONNECTING } },
+    );
   }
 
   /** Domains are found by name, and created when there is none. */

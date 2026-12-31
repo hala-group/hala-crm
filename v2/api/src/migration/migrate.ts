@@ -29,6 +29,7 @@ async function run(): Promise<void> {
       database,
       choices: existsSync(choicesFile) ? JSON.parse(readFileSync(choicesFile, 'utf8')) : {},
       company: env.OLD_TENANT_SLUG,
+      onlyUsersAndNumbers: env.OLD_ONLY_USERS_AND_NUMBERS === 'true',
       files: env.OLD_SKIP_FILES === 'true' ? null : legacyFiles(env),
       store: createStore(env),
       ...(env.OLD_ENCRYPTION_KEY && { oldSecrets: new SecretBox(env.OLD_ENCRYPTION_KEY), newSecrets: new SecretBox(env.WHATSAPP_ENCRYPTION_KEY) }),

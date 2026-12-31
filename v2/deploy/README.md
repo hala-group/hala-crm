@@ -1,6 +1,6 @@
 # Deploying v2 on the hosting of the current Hala system
 
-v2 takes the place of the current system at `crm.halagr.com`. **Decided by the user on 2026-12-31: it starts empty, and no data is moved.** The old database, files, secret group and branch stay as they are; they are also the way back.
+v2 takes the place of the current system at `crm.halagr.com`. **Decided by the user on 2026-12-31: it starts clean. Only the users and the WhatsApp numbers are moved.** The old database, files, secret group and branch stay as they are; they are also the way back.
 
 | Part | Where |
 |---|---|
@@ -13,14 +13,14 @@ Redis is not used. The build context of both Dockerfiles is the v2 folder.
 
 ## What the switch means
 
-- The new system starts with one administrator and nothing else. Customers, conversations and employees of the current system do not appear in it.
-- Every WhatsApp number has to be linked again by QR code, and messages from before linking are not brought in. They are on the phone.
-- Employees are added again in Settings. Everyone except administrators has their device approved once.
+- Users keep their e-mail, password, role and access. Customers, conversations, follow-ups and e-mail of the current system do not appear in v2.
+- The numbers move with their links to the phones, without a new QR code. A number whose link WhatsApp refuses has to be linked again. The domain of a number is its name in the current system.
+- Everyone except administrators has their device approved once.
 
 ## Before the switch (does not touch the running system)
 
 1. **Setup:** in `api`, after `npm run build`, run `node scripts/setup-live.mjs https://<site>/api-v2`. It asks for `MONGO_URI` of the current system and for the first administrator, shows none of the answers, creates that administrator in the empty database `hala_crm_v2` on the same cluster, and makes the secrets. It refuses a database that already holds something else. It writes `northflank.env` and `api-v2.zip` to the folder `hala-live-data` beside `CRM`; both hold secrets.
-2. **Hostinger:** unpack `api-v2.zip` in `public_html`, so that `public_html/api-v2` holds its files, the hidden ones too. `https://<site>/api-v2/files.php` must then answer `{"error":"unauthorized"}`.
+2. **Hostinger:** upload `api-v2.zip` to the folder above `public_html`, unpack it there and move the folder `api-v2` into `public_html`, with its hidden files. Then delete the zip. It holds the key, so it must never lie in `public_html`, where anyone could download it. `https://<site>/api-v2/files.php` must then answer `{"error":"unauthorized"}`.
 3. **Secrets:** create a new secret group on Northflank, runtime only, with the contents of `northflank.env`. Do not edit the current group: going back needs it.
 
    | Variable | Value |
@@ -66,20 +66,20 @@ The first copy can be made days earlier, while the current system is in use. **D
 
 ## The switch
 
-Choose a quiet hour. Steps 1 and 2 can be undone without any loss.
+Choose a quiet hour.
 
-1. Stop the current `worker` and then the current API, so that nothing new is written. Two systems must not hold the same number.
+1. Start `node scripts/move-live.mjs` in `api`, after `npm run build`. It asks for `MONGO_URI` and `ENCRYPTION_KEY_BASE64` of the current system, checks, and waits. Stop the current `worker` and then the current API. Make the empty file `hala-live-data/engine-stopped`; the copy starts then, and ends with `DONE`. **The old `worker` must not start again after this:** two engines would break the links.
 2. Point both services to the branch, Dockerfile, build context and secret group of v2. Set the health check of `web-api` to HTTP `/api/health` on port 8080.
 3. Start `web-api`, sign in with the administrator of the setup, then start `worker`. Settings → Integrations must not say that the engine is stopped.
-4. Link one test number. Send and receive text, an image and a recording; restart `worker` and check that the number reconnects.
-5. Only then link the other numbers. On each phone, remove the old linked device.
+4. Check in Settings that the numbers connect. With one of them, send and receive text, an image and a recording.
+5. Link the numbers that did not connect by QR code. On those phones, remove the old linked device.
 6. Set up the mailbox in Settings → Integrations.
 
 Browsers that opened the current system keep a copy of it. `northflank/retired-sw.js` removes that copy; the page may reload once.
 
 ## Going back
 
-Point both services to the previous branch, Dockerfiles, build context, health check and secret group, and start them. The database and files of the current system are unchanged. Numbers whose old linked device was removed must be linked again there, and messages received in the meantime are only in v2.
+Point both services to the previous branch, Dockerfiles, build context, health check and secret group, and start them. The database and files of the current system are unchanged. The links of the numbers that v2 has used are out of date there, so expect to link them again by QR code, and messages received in the meantime are only in v2.
 
 ## Memory
 

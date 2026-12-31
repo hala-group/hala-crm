@@ -17,6 +17,8 @@ import { Lead } from '../modules/leads/entities/lead.entity';
 import { Tenant } from '../modules/tenants/entities/tenant.entity';
 import { User, UserRole } from '../modules/users/entities/user.entity';
 import { WhatsappAccount } from '../modules/whatsapp/entities/whatsapp-account.entity';
+import { WhatsappAuthKey } from '../modules/whatsapp/entities/whatsapp-engine.entities';
+import { AuthStateStore } from '../worker/providers/baileys/auth-state.store';
 import type { Choices } from './choices';
 import { Migration, type Mode } from './migration';
 import { type Old, Source } from './source';
@@ -325,5 +327,61 @@ describe('moving the data of the current system', () => {
   it('names records that do not fit without quoting them', async () => {
     const [bad] = await add('messages', message({ status: 'strange-secret', direction: 'out' }));
     expect((await run('copy')).problems).toEqual({ not_valid: [`messages/${bad} (status)`] });
+  });
+
+  describe('only the users and the numbers', () => {
+    const newKey = randomBytes(32).toString('base64');
+    const only = (mode: Mode) => new Migration({
+      source: new Source(old.db!), database: target.database, choices: { roles: { viewer: UserRole.SALES_REP } }, store, files: null,
+      oldSecrets, newSecrets: new SecretBox(newKey), onlyUsersAndNumbers: true,
+    }, mode).run();
+    /** As the current system stores it: the same parts, but apart. */
+    const seal = (value: unknown) => {
+      const bytes = Buffer.from(oldSecrets.encrypt(JSON.stringify(value)), 'base64');
+      return [bytes.subarray(0, 12), bytes.subarray(12, 28), bytes.subarray(28)].map((part) => part.toString('base64')).join('.');
+    };
+    const link = (accountId: unknown, phone: string) => add('wa_auth_states',
+      { accountId, key: 'creds', valueEnc: seal({ me: { id: `${phone}:7@s.whatsapp.net` }, noiseKey: { type: 'Buffer', data: 'AQID' } }) },
+      { accountId, key: 'session:555.0', valueEnc: seal({ old: true }) },
+      { accountId, key: 'sender-key:1203@g.us::555_1::2', valueEnc: seal({ group: true }) });
+    const keysOf = async (accountId: unknown) => (await new AuthStateStore(
+      target.repository(WhatsappAuthKey), { assertOwned: async () => undefined } as any, { get: () => newKey } as any,
+    ).load({ id: String(accountId), tenantId: (await stored(Tenant))[0]!.id }, 1)).state;
+
+    it('moves them with the links, so that no code has to be scanned', async () => {
+      await link(ids.visas, '201000000001');
+      const report = await only('copy');
+      expect(report).toMatchObject({ questions: [], problems: {}, moved: { users: 4, linked_numbers: 1 } });
+      const { creds, keys } = await keysOf(ids.visas);
+      expect(creds.me!.id).toBe('201000000001:7@s.whatsapp.net');
+      expect(creds.noiseKey).toEqual(Buffer.from([1, 2, 3]));
+      expect(await keys.get('session', ['555.0', '555_1.0'])).toEqual({ '555.0': { old: true }, '555_1.0': { old: true } });
+      expect(await keys.get('sender-key', ['1203@g.us::555_1::2'])).toEqual({ '1203@g.us::555_1::2': { group: true } });
+      expect(await one(WhatsappAccount, ids.visas)).toMatchObject({ connection: 'reconnecting', status: 'active', phone_number: '+201000000001' });
+      expect(await one(WhatsappAccount, ids.software)).toMatchObject({ connection: 'unlinked', status: 'inactive' });
+      expect((await stored(Domain)).map(({ name }) => name).sort()).toEqual(['البرمجيات', 'التأشيرات']);
+      for (const entity of [Customer, Conversation, Message, Lead]) expect(await stored(entity as EntityClass<any>)).toEqual([]);
+      expect((await only('verify')).problems).toEqual({});
+      await expect(only('copy')).rejects.toThrow('in use');
+    });
+
+    it('gives a phone to one number only, and keeps numbers off that were off', async () => {
+      const [stale] = await add('whatsapp_accounts', { label: 'قديم', phoneNumber: '+201000000001', provider: 'baileys', status: 'disconnected', lastConnectedAt: day(1) });
+      const [off] = await add('whatsapp_accounts', { label: 'متوقف', provider: 'baileys', status: 'disconnected', desiredState: 'disconnected' });
+      await old.db!.collection('whatsapp_accounts').updateOne({ _id: ids.visas }, { $set: { lastConnectedAt: day(4) } });
+      await link(ids.visas, '201000000001');
+      await link(stale, '201000000001');
+      await link(off, '201000000009');
+      expect((await only('copy')).problems).toEqual({});
+      expect(await one(WhatsappAccount, stale)).toMatchObject({ connection: 'unlinked', phone_number: null });
+      expect(await one(WhatsappAccount, off)).toMatchObject({ connection: 'reconnecting', status: 'inactive' });
+    });
+
+    it('links nothing when a session cannot be read', async () => {
+      await link(ids.visas, '201000000001');
+      await add('wa_auth_states', { accountId: ids.software, key: 'creds', valueEnc: 'AA==.AA==.AA==' });
+      expect((await only('copy')).problems).toEqual({ session_cannot_be_read: [String(ids.software)] });
+      expect((await one(WhatsappAccount, ids.visas)).connection).toBe('unlinked');
+    });
   });
 });
