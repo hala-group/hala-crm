@@ -1,0 +1,401 @@
+import { io, Socket } from 'socket.io-client';
+import { JwtService } from '@nestjs/jwt';
+import { startTestApp } from '../test/support/app';
+import { fillCompany } from '../test/support/company';
+import { addressesOf, SEARCHES } from '../test/support/lists';
+import { testEngine } from '../test/support/engine';
+import { runAsTenant } from './database';
+import { storeMedia } from './common/utils/media.util';
+import { DirectoryRecord } from './modules/directory/entities/directory-record.entity';
+import { EmailMailbox, EmailMessage } from './modules/emails/entities/email.entities';
+import { Domain } from './modules/domains/entities/domain.entity';
+import { InboxGateway } from './modules/inbox/inbox.gateway';
+import { Conversation } from './modules/inbox/entities/conversation.entity';
+import { Message, MessageContentType } from './modules/inbox/entities/message.entity';
+import { LeadsService } from './modules/leads/leads.service';
+import { LeadDistribution } from './modules/leads/entities/lead-distribution.entity';
+import { LeadQueueItem } from './modules/leads/entities/lead-queue-item.entity';
+import { Lead } from './modules/leads/entities/lead.entity';
+import { Notification } from './modules/notifications/entities/notification.entity';
+import { Order } from './modules/orders/entities/order.entity';
+import { SessionService } from './modules/session/session.service';
+import { User, UserRole } from './modules/users/entities/user.entity';
+import { WhatsappAccount } from './modules/whatsapp/entities/whatsapp-account.entity';
+
+type Part = Awaited<ReturnType<typeof fillCompany>>;
+
+/** Lists of the company itself, which name its employees, their devices, accounts and settings. */
+const companyWide = [
+  '/attendance', '/calendar', '/tasks', '/team-chat', '/tenants', '/user-devices', '/users', '/files',
+];
+
+describe('two domains of one company', () => {
+  let api: Awaited<ReturnType<typeof startTestApp>>;
+  let engine: ReturnType<typeof testEngine>;
+  let visas: Part;
+  let software: Part;
+  let admin: User;
+  /** Works in both domains, but in "visas" with none of its numbers. */
+  let both: User;
+  let nobody: User;
+  let supervisor: User;
+  let tenantId: string;
+  const sockets: Socket[] = [];
+
+  beforeAll(async () => {
+    api = await startTestApp();
+    engine = testEngine(api.database);
+    visas = await fillCompany(api.db, 'VISAMARK');
+    tenantId = visas.tenant_id;
+    software = await fillCompany(api.db, 'SOFTMARK', tenantId);
+    admin = visas.admin;
+    both = await api.db.user(tenantId, { name: 'both', role: UserRole.TECH_SUPPORT }, false);
+    await api.db.member(tenantId, visas.domain.id, both.id, []);
+    await api.db.member(tenantId, software.domain.id, both.id);
+    nobody = await api.db.user(tenantId, { name: 'nobody', role: UserRole.TECH_SUPPORT }, false);
+    supervisor = await api.db.user(tenantId, { name: 'supervisor', role: UserRole.SALES_SUPERVISOR }, false);
+    await api.db.member(tenantId, visas.domain.id, supervisor.id);
+    for (const rep of [visas.rep, software.rep])
+      await api.request('PATCH', `/users/${rep.id}`, admin, { supervisor_id: supervisor.id });
+  });
+  afterEach(() => sockets.splice(0).forEach((socket) => socket.disconnect()));
+  afterAll(() => api?.close());
+
+  const send = async (method: string, path: string, user: User, body?: unknown, domainId?: string) => {
+    const response = await api.request(method, path, user, body, domainId ? { 'x-domain-id': domainId } : {});
+    return response;
+  };
+  const connect = (user: User) =>
+    new Promise<Socket>((resolve, reject) => {
+      const token = new JwtService({ secret: process.env.JWT_SECRET }).sign({ sub: user.id, tenantId });
+      const socket = io(`${api.url}/inbox`, { auth: { token }, transports: ['websocket'], forceNew: true, reconnection: false });
+      sockets.push(socket);
+      socket.once('connect', () => resolve(socket));
+      socket.once('connect_error', reject);
+    });
+  /** A message of a customer, stored the way the engine does it. */
+  const incoming = (part: Part, address: string, text: string) =>
+    engine.inbound.receive({ id: part.records.accounts.id, tenantId }, {
+      id: `${address}-${text}`, address, name: 'Lina', outgoing: false, sentAt: new Date(), type: MessageContentType.TEXT, text,
+    });
+
+  const readsOf = (): [string, string, object?][] => [
+    ...api.routes
+      .filter(({ method, path }) => method === 'GET' && !path.includes(':'))
+      .filter(({ path }) => !companyWide.some((start) => path.startsWith(start)))
+      .flatMap(({ path }) => addressesOf(path))
+      .map((path): [string, string] => ['GET', path]),
+    ...SEARCHES.map(([path, body]): [string, string, object] => ['POST', path, body]),
+  ];
+  /** Which of the two domains appear in the lists and reports of a user. */
+  const seenBy = async (user: User, domainId?: string) => {
+    const seen: Record<string, string[]> = { VISAMARK: [], SOFTMARK: [] };
+    const failed: string[] = [];
+    await Promise.all(readsOf().map(async ([method, path, body]) => {
+      const { status, text } = await send(method, path, user, body, domainId);
+      if (status >= 500) failed.push(`${status} ${path} ${text}`);
+      // Names of employees are known to the whole company.
+      const content = text.replace(/(VISAMARK|SOFTMARK) (rep|admin)/g, '');
+      for (const mark of Object.keys(seen)) if (content.includes(mark)) seen[mark].push(path);
+    }));
+    expect(failed).toEqual([]);
+    return seen;
+  };
+
+  it('shows each user the lists, searches and reports of their own domains only', async () => {
+    const [byAdmin, byRep, byOther, bySupervisor, byNobody] = await Promise.all(
+      [admin, visas.rep, software.rep, supervisor, nobody].map((user) => seenBy(user)),
+    );
+    expect(byAdmin.VISAMARK.toSorted()).toEqual(byAdmin.SOFTMARK.toSorted());
+    expect(byAdmin.VISAMARK).toEqual(expect.arrayContaining([
+      '/customers', '/customers/search', '/customers/map-pins', '/leads', '/leads/search', '/orders', '/orders/search', '/payments/search',
+      '/inbox/conversations', '/whatsapp/accounts', '/domains', '/audit-logs/search', '/audit-logs/export',
+    ]));
+    expect(byRep.SOFTMARK).toEqual([]);
+    expect(byRep.VISAMARK).toEqual(expect.arrayContaining([
+      '/customers', '/directory/search', '/emails', '/leads', '/leads/search', '/orders', '/orders/search', '/inbox/conversations', '/whatsapp/accounts',
+      '/notifications/my-notifications', '/domains',
+    ]));
+    expect(byOther.VISAMARK).toEqual([]);
+    expect(byOther.SOFTMARK.toSorted()).toEqual(byRep.VISAMARK.toSorted());
+    // The team of the supervisor also works in the other domain, but the supervisor does not.
+    expect(bySupervisor.SOFTMARK).toEqual([]);
+    expect(bySupervisor.VISAMARK).toEqual(expect.arrayContaining([
+      '/directory/search', '/emails', '/emails/waiting', '/leads', '/orders', '/payments/search', '/service-reports', '/service-reports/records?metric=leads', '/service-reports/records?metric=orders',
+    ]));
+    expect(byNobody).toEqual({ VISAMARK: [], SOFTMARK: [] });
+  }, 60_000);
+
+  it('hides conversations of a domain from its members without the number', async () => {
+    const seen = await seenBy(both);
+    expect(seen.SOFTMARK).toEqual(expect.arrayContaining(['/orders', '/inbox/conversations', '/inbox/labels', '/whatsapp/accounts']));
+    expect(seen.VISAMARK).toEqual(expect.arrayContaining(['/orders', '/customers']));
+    expect(seen.VISAMARK).not.toContain('/inbox/conversations');
+    expect(seen.VISAMARK).not.toContain('/inbox/labels');
+    expect(seen.VISAMARK).not.toContain('/whatsapp/accounts');
+    const { conversations, accounts, messages } = visas.records;
+    await api.database.repository(Message).update({ id: messages.id, tenant_id: tenantId }, { media_file: await storeMedia(Buffer.from('x'), 'image/png') });
+    expect((await send('GET', `/inbox/messages/${messages.id}/media`, both)).status).toBe(404);
+    expect((await send('GET', `/inbox/messages/${messages.id}/media`, visas.rep)).status).toBe(200);
+    expect((await send('GET', `/inbox/conversations/${conversations.id}/messages`, both)).status).toBe(404);
+    expect((await send('POST', `/inbox/conversations/${conversations.id}/messages`, both, { content: 'x' })).status).toBe(404);
+    const start = { phone_number: '+13139990000', content: 'x', whatsapp_account_id: accounts.id };
+    expect((await send('POST', '/inbox/conversations', both, start)).status).toBe(400);
+  });
+
+  it('narrows lists to the chosen domain, and never widens them', async () => {
+    const [chosen, foreign, broken] = await Promise.all([
+      seenBy(admin, visas.domain.id), seenBy(visas.rep, software.domain.id), seenBy(admin, 'x'),
+    ]);
+    expect(chosen.SOFTMARK).toEqual([]);
+    expect(chosen.VISAMARK).toContain('/leads');
+    expect(foreign).toEqual({ VISAMARK: [], SOFTMARK: [] });
+    expect(broken).toEqual({ VISAMARK: [], SOFTMARK: [] });
+    const total = async (domainId?: string) =>
+      (await send('GET', '/dashboard/summary', admin, undefined, domainId)).body.kpis.totalOrders;
+    expect([await total(), await total(visas.domain.id)]).toEqual([2, 1]);
+  }, 60_000);
+
+  it('refuses every route that names a record of the other domain, and changes nothing there', async () => {
+    const records = software.records as Record<string, { id: string }>;
+    const recordFor = (path: string, parameter: string) => {
+      if (path.startsWith('/inbox/')) return 'conversations';
+      if (path.startsWith('/whatsapp/')) return 'accounts';
+      if (parameter === 'customerId') return 'customers';
+      if (path === '/emails/:id/link') return 'waitingEmail';
+      return path.split('/')[1];
+    };
+    const kinds = ['customers', 'leads', 'orders', 'payments', 'inbox', 'whatsapp', 'notifications', 'domains', 'files', 'emails', 'email-mailboxes', 'lead-distributions'];
+    const routes = api.routes.filter(({ path }) => /:\w*id\b/i.test(path) && kinds.includes(path.split('/')[1]));
+    expect(routes.length).toBeGreaterThan(25);
+    const before = await everythingIn(software);
+    const opened: string[] = [];
+    for (const { method, path } of routes) {
+      const target = path.replace(/:(\w+)/g, (_, parameter: string) => records[recordFor(path, parameter)]?.id ?? 'x');
+      for (const user of [visas.rep, supervisor]) {
+        const { status, text } = await send(method, target, user, method === 'GET' ? undefined : {});
+        if (status < 400 || status >= 500 || text.includes('SOFTMARK')) opened.push(`${status} ${method} ${path} ${user.role}`);
+      }
+    }
+    expect(opened).toEqual([]);
+    expect(await everythingIn(software)).toBe(before);
+  }, 60_000);
+
+  const everythingIn = (part: Part) =>
+    runAsTenant(tenantId, async () => {
+      const all: unknown[] = [];
+      for (const entity of [Lead, Order, Conversation, WhatsappAccount, Notification, DirectoryRecord, EmailMailbox, EmailMessage, LeadDistribution, LeadQueueItem])
+        all.push(await api.database.repository<object>(entity).model.find({ domain_id: part.domain.id }).lean().exec());
+      return JSON.stringify(all);
+    });
+
+  it('puts new records into a domain of the user, whose people they are for', async () => {
+    const customer = { name: 'Omar', phone: '+13135557777' };
+    const lead = (user: User, body: object) => send('POST', '/leads', user, { customer, ...body });
+    expect((await lead(visas.rep, { domain_id: software.domain.id })).status).toBe(400);
+    const newcomer = await api.db.user(tenantId, {}, false);
+    expect((await lead(newcomer, {})).status).toBe(400);
+    expect((await send('POST', '/customers', newcomer, { ...customer, city: 'x' })).status).toBe(400);
+    expect((await lead(admin, {})).status).toBe(400); // more than one domain to choose from
+    expect((await lead(admin, { domain_id: visas.domain.id, assigned_to: software.rep.id })).status).toBe(400);
+
+    // One person, with a lead of their own in each domain.
+    const first = (await lead(visas.rep, {})).body.data;
+    expect(first.domain_id).toBe(visas.domain.id);
+    expect((await send('GET', `/customers/${first.customer_id}`, software.rep)).status).toBe(404);
+    const second = (await lead(software.rep, {})).body.data;
+    expect(second).toMatchObject({ domain_id: software.domain.id, customer_id: first.customer_id });
+    expect((await send('GET', `/customers/${first.customer_id}`, software.rep)).status).toBe(200);
+    expect((await send('DELETE', `/customers/${first.customer_id}`, visas.rep)).status).toBeGreaterThanOrEqual(400);
+
+    const item = { service_id: software.records.services.id, unit_price: 5 };
+    const sale = { lead_id: second.id, customer_id: second.customer_id, items: [item] };
+    const foreign = { ...sale, items: [{ ...item, service_id: visas.records.services.id }] };
+    expect((await send('POST', '/orders', software.rep, foreign)).status).toBe(400);
+    expect((await send('POST', '/orders', visas.rep, sale)).status).toBe(400);
+    expect((await send('POST', '/orders', admin, { ...sale, domain_id: visas.domain.id })).status).toBe(400);
+    expect((await send('POST', '/orders', software.rep, sale)).body.domain_id).toBe(software.domain.id);
+    expect((await send('PATCH', `/leads/${second.id}`, admin, { domain_id: visas.domain.id })).status).toBe(400);
+  });
+
+  it('opens an uploaded payment proof only to those who may see its order', async () => {
+    const form = new FormData();
+    form.append('file', new Blob(['proof']), 'proof.png');
+    const headers = { authorization: `Bearer ${new JwtService({ secret: process.env.JWT_SECRET }).sign({ sub: admin.id, tenantId })}` };
+    const uploaded = await fetch(`${api.url}/orders/upload-proof`, { method: 'POST', headers, body: form });
+    const { url: proofUrl, stored_name } = await uploaded.json();
+    const order = `/orders/${software.records.orders.id}`;
+    expect((await send('PATCH', order, admin, { payment_proof_url: proofUrl })).status).toBe(200);
+    expect((await send('GET', `/orders/proof/${stored_name}`, software.rep)).status).toBe(200);
+    expect((await send('GET', `/orders/proof/${stored_name}`, visas.rep)).status).toBe(404);
+  });
+
+  it('sends live messages and reminders only to those who may open them, until access is taken away', async () => {
+    const people = { admin, rep: software.rep, stranger: visas.rep, both, nobody };
+    const heard: Record<string, string[]> = {};
+    const connections: Record<string, Socket> = {};
+    const told: string[] = [];
+    for (const [name, user] of Object.entries(people)) {
+      const socket = (connections[name] = await connect(user));
+      heard[name] = [];
+      socket.on('access_changed', () => told.push(name));
+      socket.on('new_message', (message) => heard[name].push(message.content));
+      socket.on('conversation_updated', (conversation) => heard[name].push(conversation.last_message));
+      socket.on('lead_reminder', (reminder) => heard[name].push(`reminder ${reminder.lead_id}`));
+    }
+    /** An event after the others on every connection, so that a missing one is proven and not timed. */
+    const settle = async () => {
+      const marks = Object.values(connections).filter((socket) => socket.connected)
+        .map((socket) => new Promise((resolve) => socket.once('mark', resolve)));
+      api.app.get(InboxGateway).server.emit('mark');
+      await Promise.all(marks);
+      const result = structuredClone(heard);
+      Object.values(heard).forEach((list) => list.splice(0));
+      return result;
+    };
+    /** The engine is another program, so its messages take a moment to come through the database. */
+    const deliver = async (text: string) => {
+      await incoming(software, '+13136660001', text);
+      await vi.waitFor(() => expect(heard.admin).toHaveLength(2), { timeout: 5_000 });
+    };
+
+    await deliver('hello');
+    expect(await settle()).toEqual({
+      admin: ['hello', 'hello'], rep: ['hello', 'hello'], stranger: [], both: ['hello', 'hello'], nobody: [],
+    });
+
+    await api.database.repository(Lead).update(
+      { id: software.records.leads.id, tenant_id: tenantId }, { follow_up_at: new Date(1), reminder_sent_at: null },
+    );
+    await api.app.get(LeadsService).checkAndSyncLeadReminders(tenantId);
+    const reminder = [`reminder ${software.records.leads.id}`];
+    expect(await settle()).toEqual({ admin: reminder, rep: reminder, stranger: [], both: [], nobody: [] });
+
+    // While connected: one loses the number, the other the whole domain, and a third gains it.
+    const change = (method: string, user: User, body?: object) =>
+      send(method, `/domains/${software.domain.id}/members/${user.id}`, admin, body);
+    expect((await change('PUT', both, { account_ids: [] })).status).toBe(200);
+    expect((await change('DELETE', software.rep)).status).toBe(200);
+    expect((await change('PUT', nobody, { account_ids: [software.records.accounts.id] })).status).toBe(200);
+    const gateway = api.app.get(InboxGateway);
+    await vi.waitFor(() => {
+      const socketOf = (user: User) => [...gateway.server.sockets.values()].find(({ data }) => data.user.id === user.id)!;
+      expect(socketOf(nobody).rooms.size).toBe(3);
+      expect(socketOf(software.rep).rooms.size).toBe(2);
+    });
+    await deliver('again');
+    expect(await settle()).toEqual({ admin: ['again', 'again'], rep: [], stranger: [], both: [], nobody: ['again', 'again'] });
+    expect([...told].sort()).toEqual(['both', 'nobody', 'rep']);
+    expect(await seenBy(software.rep)).toEqual({ VISAMARK: [], SOFTMARK: [] });
+    expect((await send('GET', `/leads/${software.records.leads.id}`, software.rep)).status).toBe(404);
+
+    await send('PATCH', `/users/${nobody.id}/status`, admin, { is_active: false });
+    await vi.waitFor(() => expect(connections.nobody.connected).toBe(false));
+  }, 60_000);
+
+  it('names the members of the caller\'s own domains only', async () => {
+    const domains = (await send('GET', '/domains', visas.rep)).body;
+    expect(domains.map(({ id }: { id: string }) => id)).toEqual([visas.domain.id]);
+    expect(domains[0].member_ids).toContain(visas.rep.id);
+    expect(domains[0].member_ids).not.toContain(software.rep.id);
+  });
+
+  it('keeps old conversations in their domain when a number moves', async () => {
+    const account = visas.records.accounts;
+    await incoming(visas, '+13137770001', 'before');
+    expect((await send('PUT', `/whatsapp/accounts/${account.id}`, admin, { domain_id: software.domain.id })).status).toBe(200);
+    await incoming(visas, '+13137770001', 'same talk');
+    await incoming(visas, '+13137770002', 'new talk');
+    const talks = async (user: User) =>
+      (await send('GET', '/inbox/conversations', user)).body.data.map((item: { last_message: string }) => item.last_message);
+    expect(await talks(visas.rep)).toEqual(expect.arrayContaining(['same talk']));
+    expect(await talks(visas.rep)).not.toContain('new talk');
+    const details = (await send('GET', `/domains/${visas.domain.id}`, admin)).body;
+    expect(details.accounts).toEqual([expect.objectContaining({ id: account.id, moved: true })]);
+    expect((await send('DELETE', `/whatsapp/accounts/${account.id}`, admin)).status).toBe(409);
+  });
+
+  it('opens one conversation when two first messages arrive together', async () => {
+    await Promise.all(['a', 'b', 'c'].map((text) => incoming(software, '+13138880001', text)));
+    const talks = await api.database.repository(Conversation).find({
+      where: { tenant_id: tenantId, phone_number: '+13138880001' },
+    });
+    expect(talks).toHaveLength(1);
+    expect(await api.database.repository(Message).count({ where: { tenant_id: tenantId, conversation_id: talks[0].id } })).toBe(3);
+  });
+
+  describe('managing domains', () => {
+    it('lets only administrators manage them', async () => {
+      const id = visas.domain.id;
+      for (const user of [visas.rep, supervisor, both])
+        for (const [method, path] of [
+          ['POST', '/domains'], ['GET', `/domains/${id}`], ['PATCH', `/domains/${id}`], ['DELETE', `/domains/${id}`],
+          ['POST', `/domains/${id}/image`], ['POST', `/domains/${id}/services`], ['PUT', `/domains/${id}/members/${user.id}`],
+          ['GET', `/domains/users/${user.id}`], ['PUT', `/domains/users/${user.id}`], ['DELETE', `/domains/${id}/members/${user.id}`],
+        ])
+          expect((await send(method, path, user, method === 'GET' ? undefined : {})).status).toBe(403);
+    });
+
+    it('creates, stops and deletes a domain with services', async () => {
+      const { body: domain } = await send('POST', '/domains', admin, { name: ' التدريب ', color: '#112233' });
+      expect(domain).toMatchObject({ name: 'التدريب', color: '#112233', is_active: true, image_url: null });
+      expect((await send('POST', '/domains', admin, { name: 'التدريب' })).status).toBe(409);
+      const path = `/domains/${domain.id}`;
+      const service = { name: 'دورة', type: 'recurring', default_price: 12.5, currency: 'USD' };
+      expect((await send('POST', `${path}/services`, admin, service)).status).toBe(400); // no duration
+      const saved = (await send('POST', `${path}/services`, admin, { ...service, duration_months: 3 })).body;
+      expect(saved).toMatchObject({ default_price: 12.5, duration_months: 3, domain_id: domain.id });
+      expect((await send('POST', `${path}/services`, admin, { name: 'دورة' })).status).toBe(409);
+      expect((await send('PATCH', `${path}/services/${saved.id}`, admin, { type: 'one_time' })).body.duration_months).toBeNull();
+      expect((await send('PATCH', `/domains/${visas.domain.id}/services/${saved.id}`, admin, { name: 'x' })).status).toBe(404);
+
+      await send('PATCH', path, admin, { is_active: false });
+      const lead = { domain_id: domain.id, customer: { name: 'x', phone: '+13130009999' } };
+      expect((await send('POST', '/leads', admin, lead)).status).toBe(400);
+      expect((await send('DELETE', path, admin)).status).toBe(200);
+      expect((await send('GET', path, admin)).status).toBe(404);
+      expect((await send('DELETE', `/domains/${visas.domain.id}`, admin)).status).toBe(409);
+      expect(await api.database.repository(Domain).count({ where: { tenant_id: tenantId } })).toBe(2);
+    });
+
+    it('sets all domains of a user at once, with numbers of those domains only', async () => {
+      const user = await api.db.user(tenantId, {}, false);
+      const set = (domains: object[]) => send('PUT', `/domains/users/${user.id}`, admin, { domains });
+      const [a, b] = [visas.domain.id, software.domain.id];
+      const own = software.records.accounts.id;
+      expect((await set([{ domain_id: a, all_accounts: true }, { domain_id: b, account_ids: [own] }])).status).toBe(200);
+      expect((await set([{ domain_id: b, account_ids: [visas.records.leads.id] }])).status).toBe(400);
+      expect((await set([{ domain_id: b }, { domain_id: b }])).status).toBe(400);
+      expect((await send('GET', `/domains/users/${user.id}`, admin)).body).toHaveLength(2); // failed changes left it alone
+      expect((await set([{ domain_id: b, account_ids: [own] }])).body).toEqual([
+        { domain_id: b, all_accounts: false, account_ids: [own] },
+      ]);
+    });
+
+    it('stores real images only and serves them without a session', async () => {
+      const { authorization } = { authorization: `Bearer ${new JwtService({ secret: process.env.JWT_SECRET }).sign({ sub: admin.id, tenantId })}` };
+      const upload = (content: Uint8Array<ArrayBuffer>) => {
+        const form = new FormData();
+        form.append('file', new Blob([content], { type: 'image/png' }), 'logo.png');
+        return fetch(`${api.url}/domains/${visas.domain.id}/image`, { method: 'POST', headers: { authorization }, body: form });
+      };
+      expect((await upload(new TextEncoder().encode('<svg onload=alert(1)>'))).status).toBe(400);
+      const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
+      const { image_url } = await (await upload(png)).json();
+      const image = await fetch(api.url + image_url);
+      expect([image.status, image.headers.get('content-type')]).toEqual([200, 'image/png']);
+      const next = await (await upload(png)).json();
+      expect((await fetch(api.url + image_url)).status).toBe(404); // replaced
+      expect((await fetch(api.url + next.image_url)).status).toBe(200);
+      expect((await fetch(`${api.url}/domains/images/..%2F..%2Fpackage.json`)).status).toBe(404);
+    });
+  });
+
+  it('reads access from the database on every request', async () => {
+    const user = await api.db.user(tenantId, {}, false);
+    const session = () => api.app.get(SessionService).fromPayload({ sub: user.id, tenantId });
+    expect((await session())!.grants).toEqual([]);
+    await api.db.member(tenantId, visas.domain.id, user.id, []);
+    expect((await session())!.grants).toEqual([{ domainId: visas.domain.id, accountIds: [] }]);
+  });
+});

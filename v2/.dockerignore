@@ -1,0 +1,16 @@
+# Nothing private and nothing local goes into an image.
+.env
+**/.env
+**/.env.*
+!**/.env.example
+**/*service-account*.json
+.git
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/*.log
+hala_uploads
+web-angular-backup
+docs
+deploy/hostinger
+**/migration-choices.json

@@ -1,0 +1,112 @@
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayUnique, IsArray, IsBoolean, IsEnum, IsInt, IsMongoId, IsNotEmpty, IsNumber, IsOptional, IsString,
+  Matches, Max, MaxLength, Min, ValidateNested,
+} from 'class-validator';
+import { ServiceType } from '../entities/service.entity';
+
+const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export class CreateDomainDto {
+  @ApiProperty({ example: 'الدراسة بالخارج' })
+  @Transform(trimmed)
+  @IsString()
+  @IsNotEmpty({ message: 'اسم المجال مطلوب' })
+  @MaxLength(100)
+  name: string;
+
+  @ApiPropertyOptional({ example: '#4F46E5' })
+  @IsOptional()
+  @Matches(/^#[0-9a-f]{6}$/i, { message: 'اللون غير صالح' })
+  color?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  sort_order?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+}
+export class UpdateDomainDto extends PartialType(CreateDomainDto) {}
+
+export class CreateServiceDto {
+  @ApiProperty({ example: 'تأشيرة سياحية' })
+  @Transform(trimmed)
+  @IsString()
+  @IsNotEmpty({ message: 'اسم الخدمة مطلوب' })
+  @MaxLength(150)
+  name: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  description?: string | null;
+
+  @ApiPropertyOptional({ enum: ServiceType })
+  @IsOptional()
+  @IsEnum(ServiceType)
+  type?: ServiceType;
+
+  @ApiPropertyOptional({ description: 'مدة الفترة بالشهور للخدمة المتجددة' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  duration_months?: number | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  default_price?: number | null;
+
+  @ApiPropertyOptional({ example: 'USD' })
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/, { message: 'رمز العملة ثلاثة أحرف مثل USD' })
+  currency?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  sort_order?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+}
+export class UpdateServiceDto extends PartialType(CreateServiceDto) {}
+
+export class MemberAccessDto {
+  @ApiPropertyOptional({ description: 'كل أرقام المجال، بما فيها ما يضاف لاحقاً' })
+  @IsOptional()
+  @IsBoolean()
+  all_accounts?: boolean;
+
+  @ApiPropertyOptional({ type: [String], description: 'أرقام واتساب المسموحة' })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  account_ids?: string[];
+}
+
+export class UserDomainDto extends MemberAccessDto {
+  @ApiProperty()
+  @IsMongoId()
+  domain_id: string;
+}
+
+export class SetUserDomainsDto {
+  @ApiProperty({ type: [UserDomainDto], description: 'كل مجالات المستخدم؛ ما لا يرد هنا يُزال' })
+  @IsArray()
+  @ArrayUnique((item: UserDomainDto) => item.domain_id)
+  @ValidateNested({ each: true })
+  @Type(() => UserDomainDto)
+  domains: UserDomainDto[];
+}

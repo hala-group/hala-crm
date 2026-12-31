@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+hala_uploads/
+*service-account*.json
+google-services.json
+*.tsbuildinfo
+
+# Answers for the data move; names the numbers of the company
+migration-choices.json

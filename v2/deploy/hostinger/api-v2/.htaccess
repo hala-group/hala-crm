@@ -1,0 +1,8 @@
+Options -Indexes
+
+# LiteSpeed and CGI hide this header from PHP otherwise.
+SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+
+<FilesMatch "^(?:_bootstrap|config(?:\.example)?)(?:\.php)?$|\.example$|^\.user\.ini$">
+  Require all denied
+</FilesMatch>

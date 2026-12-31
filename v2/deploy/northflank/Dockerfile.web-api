@@ -1,0 +1,40 @@
+# The interface and the API in one service: the plan in use allows two services, and the other is the WhatsApp engine.
+# Build context: the v2 folder.
+FROM node:24-bookworm-slim AS api-build
+WORKDIR /app
+ENV MONGOMS_DISABLE_POSTINSTALL=1
+COPY api/package.json api/package-lock.json ./
+RUN npm ci
+COPY api/ ./
+RUN npm run build
+
+FROM node:24-bookworm-slim AS web-build
+WORKDIR /app
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+FROM node:24-bookworm-slim AS api-deps
+WORKDIR /app
+COPY api/package.json api/package-lock.json ./
+RUN npm ci --omit=dev
+# Newer npm versions skip install scripts. Without ffmpeg, recordings would not become voice notes.
+RUN test -x node_modules/ffmpeg-static/ffmpeg || node node_modules/ffmpeg-static/install.js
+RUN test -x node_modules/ffmpeg-static/ffmpeg
+
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends nginx-light tini && rm -rf /var/lib/apt/lists/*
+# nginx, Node and the conversion of recordings share 512 MB on the free plan.
+ENV NODE_ENV=production PORT=3100 NODE_OPTIONS=--max-old-space-size=300
+WORKDIR /app
+COPY --from=api-deps /app/node_modules ./node_modules
+COPY --from=api-build /app/package.json ./package.json
+COPY --from=api-build /app/dist ./dist
+COPY --from=web-build /app/dist /usr/share/nginx/html
+COPY deploy/northflank/nginx.conf /etc/nginx/nginx.conf
+COPY deploy/northflank/retired-sw.js /usr/share/nginx/retired-sw.js
+COPY deploy/northflank/start.sh /start.sh
+EXPOSE 8080
+ENTRYPOINT ["tini", "-g", "--"]
+CMD ["sh", "/start.sh"]

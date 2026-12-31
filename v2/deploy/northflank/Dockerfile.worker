@@ -1,0 +1,25 @@
+# The WhatsApp engine. One instance, no public port.
+# Build context: the v2 folder.
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+ENV MONGOMS_DISABLE_POSTINSTALL=1
+COPY api/package.json api/package-lock.json ./
+RUN npm ci
+COPY api/ ./
+RUN npm run build
+
+FROM node:24-bookworm-slim AS deps
+WORKDIR /app
+COPY api/package.json api/package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=340
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/dist ./dist
+USER node
+ENTRYPOINT ["tini", "--"]
+CMD ["node", "dist/worker.js"]

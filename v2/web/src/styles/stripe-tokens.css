@@ -1,0 +1,139 @@
+/* ==========================================================================
+   Stripe Design System Tokens (Adapted for RTL Arabic CRM)
+   Inspired by Stripe Apps Components & Stripe Dashboard (Sail)
+   ========================================================================== */
+
+:root {
+  /* Core Surfaces & Neutrals */
+  --stripe-canvas: #f6f9fc;
+  --stripe-surface: #ffffff;
+  --stripe-surface-subtle: #f7fafc;
+  --stripe-surface-hover: #f1f5f9;
+  --stripe-keyline: #e3e8ee;
+  --stripe-keyline-strong: #cbd5e1;
+
+  /* Ink / Typography Colors (4.5:1+ contrast on white) */
+  --brand-navy: #003157;
+  --brand-navy-soft: rgba(0, 49, 87, 0.07);
+  --stripe-ink: #0a2540;
+  --stripe-ink-secondary: #425466;
+  --stripe-ink-muted: #5a6679;
+  --stripe-ink-placeholder: #738094;
+
+  /* Primary Action Accent (Stripe Blurple) */
+  --stripe-brand: #635bff;
+  --stripe-brand-hover: #5248e5;
+  --stripe-brand-soft: #f2f1ff;
+  --stripe-brand-border: #d5d2ff;
+
+  /* Semantic Status Tokens (Status Only - Never Decorative) */
+  --stripe-positive-bg: #e6f7ed;
+  --stripe-positive-fg: #0e6245;
+  --stripe-positive-bd: #bce3cb;
+  --stripe-positive-dot: #159e6e;
+
+  --stripe-warning-bg: #fdf3df;
+  --stripe-warning-fg: #8a4b08;
+  --stripe-warning-bd: #f6d799;
+  --stripe-warning-dot: #d97706;
+
+  --stripe-critical-bg: #fdeceb;
+  --stripe-critical-fg: #a41c1b;
+  --stripe-critical-bd: #f8bdba;
+  --stripe-critical-dot: #df1b41;
+
+  --stripe-info-bg: #ebf5ff;
+  --stripe-info-fg: #0055b8;
+  --stripe-info-bd: #b8dcff;
+  --stripe-info-dot: #0073e6;
+
+  --stripe-neutral-bg: #f0f4f8;
+  --stripe-neutral-fg: #425466;
+  --stripe-neutral-bd: #dce3ec;
+  --stripe-neutral-dot: #697386;
+
+  /* Spacing Scale (4px / 8px grid) */
+  --space-xxsmall: 4px;
+  --space-xsmall: 8px;
+  --space-small: 12px;
+  --space-medium: 16px;
+  --space-large: 20px;
+  --space-xlarge: 24px;
+  --space-xxlarge: 32px;
+
+  /* Radii (Crisp Stripe Geometry) */
+  --radius-small: 6px;
+  --radius-medium: 8px;
+  --radius-large: 12px;
+  --radius-pill: 9999px;
+
+  /* Elevation & Focus */
+  --shadow-card: 0 1px 2px rgba(10, 37, 64, 0.04), 0 1px 4px rgba(10, 37, 64, 0.03);
+  --shadow-elevated: 0 12px 28px -8px rgba(10, 37, 64, 0.12), 0 2px 6px rgba(10, 37, 64, 0.04);
+  --shadow-focus: 0 0 0 3px rgba(99, 91, 255, 0.22);
+
+  /* Typography */
+  --font-sans: 'IBM Plex Sans Arabic', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--stripe-canvas);
+  color: var(--stripe-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Base Interactive Reset */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Subtle Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d1d9e2;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b0bcc9;
+}

@@ -1,0 +1,10 @@
+<?php
+declare(strict_types=1);
+
+return [
+    // A random secret for v2 only: HOSTINGER_STORAGE_API_KEY of the CRM holds the same value.
+    'api_key' => 'replace-this-with-a-random-secret-of-at-least-32-characters',
+    // Beside public_html, so that no file can be opened from the web.
+    'storage_root' => dirname(__DIR__, 2) . '/hala-crm-v2-storage',
+    'max_bytes' => 60 * 1024 * 1024,
+];
