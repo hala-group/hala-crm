@@ -10,3 +10,7 @@ google-services.json
 
 # Answers for the data move; names the numbers of the company
 migration-choices.json
+
+# Code of v2, which the rule of the old system for uploaded files would leave out
+!api/src/common/storage/
+!api/src/common/storage/**
