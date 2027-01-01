@@ -4531,7 +4531,7 @@
 
 @media (max-width: 768px) {
   .inbox-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: calc(100vh - 96px);
     height: calc(100dvh - 96px);
   }

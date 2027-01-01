@@ -338,12 +338,8 @@ export function TeamChatPage() {
         if (cancelled) return;
         setConversations(convs);
         setTeamMembers(members);
+        // Nothing opens by itself: opening a conversation marks it as read.
         setLoadingConversations(false);
-
-        const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-        if (!isMobile && !activeIdRef.current && convs.length > 0) {
-          selectConversation(convs[0].id);
-        }
       })
       .catch(() => {
         if (cancelled) return;
@@ -354,7 +350,7 @@ export function TeamChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectConversation]);
+  }, []);
 
   // Real-time Socket.IO subscription
   useEffect(() => {
