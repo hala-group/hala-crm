@@ -144,6 +144,23 @@ export function sortConversationsByActivity<T extends { lastMessageAt: string | 
   );
 }
 
+/** The conversations that wait for a reply, longest wait first. */
+export function waitingConversations<T extends { waitingSince: string | null }>(conversations: readonly T[]): T[] {
+  return conversations
+    .filter(({ waitingSince }) => waitingSince)
+    .sort((a, b) => parseActivityTimestamp(a.waitingSince) - parseActivityTimestamp(b.waitingSince));
+}
+
+export const MINE = 'mine';
+export const UNASSIGNED = 'unassigned';
+
+/** `choice` is 'all', MINE, UNASSIGNED or the ID of an employee. */
+export function isAssignedAs(assigneeId: string | null, choice: string, userId: string | undefined): boolean {
+  if (choice === 'all') return true;
+  if (choice === UNASSIGNED) return !assigneeId;
+  return assigneeId === (choice === MINE ? userId : choice);
+}
+
 const FILE_NAMES: Record<string, string> = { image: 'صورة', video: 'فيديو', audio: 'تسجيل صوتي', document: 'مستند' };
 
 /** What the list of conversations shows of a message. */

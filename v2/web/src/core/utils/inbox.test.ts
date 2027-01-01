@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {
   computeConversationUnreadCount,
   computeTotalInboxUnread,
+  isAssignedAs,
+  MINE,
+  UNASSIGNED,
   isSameSenderAsPrevious,
   sortConversationsByActivity,
+  waitingConversations,
 } from './inbox.ts';
 
 describe('unread counts & message grouping', () => {
@@ -52,5 +56,22 @@ describe('unread counts & message grouping', () => {
       sorted.map((c) => c.id),
       ['c3', 'c2', 'c1'],
     );
+  });
+
+  it('filters by the responsible employee', () => {
+    const matching = (choice: string) => [null, 'me', 'other'].filter((id) => isAssignedAs(id, choice, 'me'));
+    assert.deepEqual(matching('all'), [null, 'me', 'other']);
+    assert.deepEqual(matching(MINE), ['me']);
+    assert.deepEqual(matching(UNASSIGNED), [null]);
+    assert.deepEqual(matching('other'), ['other']);
+  });
+
+  it('lists only the conversations that wait for a reply, longest wait first', () => {
+    const list = [
+      { id: 'late', waitingSince: '2026-12-02T09:00:00Z' },
+      { id: 'answered', waitingSince: null },
+      { id: 'early', waitingSince: '2026-12-01T09:00:00Z' },
+    ];
+    assert.deepEqual(waitingConversations(list).map(({ id }) => id), ['early', 'late']);
   });
 });

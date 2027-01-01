@@ -77,6 +77,18 @@ Choose a quiet hour.
 
 Browsers that opened the current system keep a copy of it. `northflank/retired-sw.js` removes that copy; the page may reload once.
 
+## Updating v2
+
+v2 has been live since 2026-12-31, built from the branch `v2` of `hala-group/hala-crm`. The v2 folder itself is not a git repository, so an update goes through a clone. Building and deploying on Northflank are started by hand.
+
+1. Clone the branch to an empty folder, copy `v2` over it without `.env`, `node_modules`, `dist`, `hala_uploads` and `web-angular-backup`. Leave `docs` of the branch alone: its `DECISIONS.md` is the one of the old system. Read `git status`: only the intended files may appear. Commit and push to `v2`, never to `main`.
+2. Note the build that is deployed now; it is the way back.
+3. Build the newest commit of `web-api`, and deploy the build once it has succeeded.
+4. Do the same with `worker` only when something that it uses has changed (`api/src/worker`, or code it imports in a way that matters to it). Its restart interrupts all WhatsApp numbers for a moment. Keep one instance.
+5. Check `/api/health`, and the change itself in the interface after Ctrl + F5.
+
+To undo an update, deploy the noted build again. This is not the way back to the old system, which follows.
+
 ## Going back
 
 Point both services to the previous branch, Dockerfiles, build context, health check and secret group, and start them. The database and files of the current system are unchanged. The links of the numbers that v2 has used are out of date there, so expect to link them again by QR code, and messages received in the meantime are only in v2.

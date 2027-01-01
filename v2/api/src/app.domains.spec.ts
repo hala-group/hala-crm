@@ -20,7 +20,7 @@ import { Notification } from './modules/notifications/entities/notification.enti
 import { Order } from './modules/orders/entities/order.entity';
 import { SessionService } from './modules/session/session.service';
 import { User, UserRole } from './modules/users/entities/user.entity';
-import { WhatsappAccount } from './modules/whatsapp/entities/whatsapp-account.entity';
+import { WhatsappAccount, WhatsAppConnection } from './modules/whatsapp/entities/whatsapp-account.entity';
 
 type Part = Awaited<ReturnType<typeof fillCompany>>;
 
@@ -292,6 +292,60 @@ describe('two domains of one company', () => {
     await send('PATCH', `/users/${nobody.id}/status`, admin, { is_active: false });
     await vi.waitFor(() => expect(connections.nobody.connected).toBe(false));
   }, 60_000);
+
+  it('signs a reply with the employee of the session', async () => {
+    const { conversations, accounts } = visas.records;
+    const connection = WhatsAppConnection.CONNECTED;
+    await api.database.repository(WhatsappAccount).update({ id: accounts.id, tenant_id: tenantId }, { connection });
+    const path = `/inbox/conversations/${conversations.id}/messages`;
+    expect((await send('POST', path, visas.rep, { content: 'signed reply' })).status).toBe(201);
+    const { data } = (await send('GET', path, admin)).body;
+    expect(data.find(({ content }: Message) => content === 'signed reply')).toMatchObject({
+      sent_by: visas.rep.id, sent_by_name: visas.rep.name,
+    });
+  });
+
+  it('lets employees be responsible for a conversation without hiding it from others', async () => {
+    const { id } = visas.records.conversations;
+    const path = `/inbox/conversations/${id}`;
+    const assign = async (user: User, user_id: string | null) =>
+      (await send('POST', `${path}/assign`, user, { user_id })).status;
+    const choices = async (user: User) => {
+      const { can_change, users } = (await send('GET', `${path}/assignees`, user)).body;
+      return can_change && users.map((choice: User) => choice.id).toSorted();
+    };
+    const seenAssignee = async (user: User) =>
+      (await send('GET', '/inbox/conversations', user)).body.data.find((item: Conversation) => item.id === id)?.assignee;
+
+    expect(await choices(visas.rep)).toEqual([visas.rep.id]);
+    // The other member of the team does not work in this domain.
+    expect(await choices(supervisor)).toEqual([visas.rep.id, supervisor.id].toSorted());
+    // "both" works in the domain, but not with its number.
+    const all = await choices(admin);
+    expect(all).toEqual(expect.arrayContaining([admin.id, visas.rep.id, supervisor.id]));
+    expect(all).not.toEqual(expect.arrayContaining([both.id]));
+    expect(all).not.toEqual(expect.arrayContaining([software.rep.id]));
+
+    expect(await assign(both, both.id)).toBe(404);
+    expect(await assign(admin, both.id)).toBe(400);
+    expect(await assign(visas.rep, supervisor.id)).toBe(400);
+    expect((await send('POST', `${path}/assign`, admin, {})).status).toBe(400);
+
+    const socket = await connect(visas.rep);
+    const update = new Promise<Conversation>((resolve) => socket.once('conversation_updated', resolve));
+    expect(await assign(admin, supervisor.id)).toBe(201);
+    expect(await update).toMatchObject({ id, assigned_to: supervisor.id, assignee: { id: supervisor.id, name: 'supervisor' } });
+    // Still shown to the others, who cannot take it away.
+    expect(await seenAssignee(visas.rep)).toEqual({ id: supervisor.id, name: 'supervisor' });
+    expect(await choices(visas.rep)).toBe(false);
+    expect(await assign(visas.rep, visas.rep.id)).toBe(403);
+    expect(await assign(visas.rep, null)).toBe(403);
+    await vi.waitFor(async () => expect((await send('GET', '/notifications/my-notifications', supervisor)).text).toContain(id));
+
+    expect(await assign(supervisor, visas.rep.id)).toBe(201);
+    expect(await assign(visas.rep, null)).toBe(201);
+    expect(await seenAssignee(admin)).toBeNull();
+  });
 
   it('names the members of the caller\'s own domains only', async () => {
     const domains = (await send('GET', '/domains', visas.rep)).body;

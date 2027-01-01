@@ -5,6 +5,7 @@ import { sanitizeUploadedFileName } from '../../common/utils/file-name.util';
 import { fileStore } from '../../common/storage';
 import { imageMime, mediaPath, servedMime, storeMedia } from '../../common/utils/media.util';
 import { acrossDomains, In, InjectRepository, Repository } from '../../database';
+import { User } from '../users/entities/user.entity';
 import { ConversationOpener } from '../whatsapp/conversation-opener.service';
 import { linkedConnections, WhatsappAccount, WhatsAppAccountStatus } from '../whatsapp/entities/whatsapp-account.entity';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
@@ -26,6 +27,8 @@ export class InboxService {
     private readonly messageRepository: Repository<Message>,
     @InjectRepository(WhatsappAccount)
     private readonly accountRepository: Repository<WhatsappAccount>,
+    @InjectRepository(User)
+    private readonly users: Repository<User>,
     private readonly whatsappService: WhatsappService,
     private readonly opener: ConversationOpener,
     private readonly inboxGateway: InboxGateway,
@@ -60,23 +63,55 @@ export class InboxService {
     const convIds = conversations.map((c) => c.id);
     if (convIds.length === 0) return [];
 
-    const lastMessages = await this.messageRepository.aggregate<{ _id: string; last: Message }>(
+    const isReply = {
+      $and: [{ $eq: ['$direction', MessageDirection.OUTBOUND] }, { $ne: ['$status', MessageStatus.FAILED] }],
+    };
+    const lastMessages = await this.messageRepository.aggregate<{
+      _id: string; last: Message; unanswered: Pick<Message, 'created_at'>[];
+    }>(
       { tenant_id: tenantId, conversation_id: In(convIds) },
       [
         { $sort: { conversation_id: 1, created_at: -1, _id: -1 } },
-        { $group: { _id: '$conversation_id', last: { $first: '$$ROOT' } } },
+        {
+          $group: {
+            _id: '$conversation_id',
+            last: { $first: '$$ROOT' },
+            replied_at: { $max: { $cond: [isReply, '$created_at', null] } },
+          },
+        },
+        // The first message of the customer since the last reply.
+        {
+          $lookup: {
+            from: 'messages',
+            localField: '_id',
+            foreignField: 'conversation_id',
+            let: { replied_at: '$replied_at' },
+            pipeline: [
+              { $match: { direction: MessageDirection.INBOUND, $expr: { $gt: ['$created_at', '$$replied_at'] } } },
+              { $sort: { created_at: 1 } },
+              { $limit: 1 },
+              { $project: { created_at: 1 } },
+            ],
+            as: 'unanswered',
+          },
+        },
       ],
     );
-    const lastMessageMap = new Map(lastMessages.map((row) => [row._id, row.last]));
+    const lastMessageMap = new Map(lastMessages.map((row) => [row._id, row]));
 
     return conversations.map((c) => {
-      const lastMsg = lastMessageMap.get(c.id);
+      const { last: lastMsg, unanswered } = lastMessageMap.get(c.id) ?? {};
+      // A reply and a message after it may carry the same time.
+      const isLastFromCustomer = lastMsg?.direction === MessageDirection.INBOUND;
       return {
         ...c,
+        assignee: c.assignee ? { id: c.assignee.id, name: c.assignee.name } : null,
         unread_count: Number(c.unread_count || 0),
         last_message: messageSnippet(lastMsg),
         last_message_status: lastMsg ? lastMsg.status : null,
         last_message_direction: lastMsg ? lastMsg.direction : null,
+        /** Since when the customer waits for a reply. */
+        waiting_since: unanswered?.[0]?.created_at ?? (isLastFromCustomer ? lastMsg.created_at : null),
       };
     });
   }
@@ -113,6 +148,7 @@ export class InboxService {
   async startConversation(
     tenantId: string,
     dto: StartConversationDto,
+    userId: string,
   ): Promise<{ conversation: Conversation; message: MessageView }> {
     const cleanDigits = dto.phone_number.replace(/[^0-9]/g, '');
     const phoneWithPlus = `+${cleanDigits}`;
@@ -138,24 +174,27 @@ export class InboxService {
     }
 
     const { content, client_message_id } = dto;
-    return { conversation, message: await this.sendMessage(tenantId, conversation.id, { content, client_message_id }) };
+    const message = await this.sendMessage(tenantId, conversation.id, { content, client_message_id }, userId);
+    return { conversation, message };
   }
 
   /** Queues a text. The engine sends it and reports how that went. */
-  async sendMessage(tenantId: string, conversationId: string, dto: SendMessageDto): Promise<MessageView> {
+  async sendMessage(tenantId: string, conversationId: string, dto: SendMessageDto, userId: string): Promise<MessageView> {
     const conversation = await this.findConversation(tenantId, conversationId);
     await this.assertLinked(conversation);
-    return this.enqueue(conversation, dto.client_message_id, { content: dto.content });
+    return this.enqueue(conversation, userId, dto.client_message_id, { content: dto.content });
   }
 
-  async sendFile(tenantId: string, conversationId: string, file: Upload, dto: SendFileDto): Promise<MessageView> {
+  async sendFile(
+    tenantId: string, conversationId: string, file: Upload, dto: SendFileDto, userId: string,
+  ): Promise<MessageView> {
     const conversation = await this.findConversation(tenantId, conversationId);
     await this.assertLinked(conversation);
     const media_name = sanitizeUploadedFileName(file.originalname).slice(-255);
     const { media_file, media_mime, content_type } = await this.prepareFile(file, media_name);
     // Sound has no text of its own on WhatsApp.
     const content = content_type === MessageContentType.AUDIO ? '' : (dto.caption ?? '').trim();
-    return this.enqueue(conversation, dto.client_message_id, {
+    return this.enqueue(conversation, userId, dto.client_message_id, {
       content, content_type, media_file, media_mime, media_name, media_state: MediaState.READY,
     });
   }
@@ -198,8 +237,11 @@ export class InboxService {
     return { media_file: await storeMedia(buffer, mimetype, name), media_mime: mimetype.slice(0, 150), content_type };
   }
 
-  private async enqueue(conversation: Conversation, clientId: string | undefined, content: Partial<Message>): Promise<MessageView> {
+  private async enqueue(
+    conversation: Conversation, userId: string, clientId: string | undefined, content: Partial<Message>,
+  ): Promise<MessageView> {
     const { tenant_id, whatsapp_account_id } = conversation;
+    const sender = await this.users.findOne({ where: { id: userId, tenant_id } });
     // The same request twice gives the same ID, and so one message.
     const digest = createHash('sha256').update(`${conversation.id}:${clientId ?? randomUUID()}`).digest('hex');
     const key = { tenant_id, whatsapp_account_id, whatsapp_message_id: `3EB0${digest.slice(0, 18).toUpperCase()}` };
@@ -210,6 +252,8 @@ export class InboxService {
         conversation_id: conversation.id,
         direction: MessageDirection.OUTBOUND,
         status: MessageStatus.PENDING,
+        sent_by: userId,
+        sent_by_name: sender?.name ?? null,
         ...content,
       }));
     } catch (error: any) {

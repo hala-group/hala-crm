@@ -3307,8 +3307,8 @@
 
 .inbox-filters-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
 }
 
@@ -3404,6 +3404,39 @@
 .inbox-thread-phone {
   font-size: 12px;
   color: var(--stripe-ink-muted);
+}
+
+.inbox-assignee-btn {
+  justify-self: start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--stripe-brand);
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.inbox-assignee-btn:hover {
+  text-decoration: underline;
+}
+
+.inbox-assignee-chip {
+  flex-shrink: 0;
+  max-width: 84px;
+  padding: 1px 7px;
+  border: 1px solid var(--stripe-keyline);
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--stripe-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inbox-messages-scroll {
@@ -3519,6 +3552,28 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* A long name is cut, so that the time and status stay inside the bubble. */
+.inbox-msg-meta:has(.inbox-msg-sender) {
+  max-width: 100%;
+}
+
+.inbox-msg-meta > :not(.inbox-msg-sender) {
+  flex-shrink: 0;
+}
+
+.inbox-msg-meta > .inbox-msg-failed {
+  flex-shrink: 1;
+}
+
+.inbox-msg-sender {
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .inbox-messages-stage {
@@ -5779,6 +5834,7 @@
 .inbox-conv-item:focus-visible,
 .inbox-mobile-back:focus-visible,
 .inbox-unread-chip:focus-visible,
+.inbox-assignee-btn:focus-visible,
 .inbox-msg-retry-btn:focus-visible,
 .inbox-scroll-bottom-btn:focus-visible,
 .stripe-dropdown-option:focus-visible,
@@ -9884,7 +9940,7 @@
 }
 
 .inbox-account-filter {
-  flex: 1;
+  flex: 1 1 130px;
   min-width: 0;
 }
 

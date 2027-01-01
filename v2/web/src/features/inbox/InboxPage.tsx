@@ -42,10 +42,12 @@ import {
   INBOX_NEW_MESSAGE_EVENT,
   WHATSAPP_LABELS_EVENT,
 } from '../../core/context/RealtimeContext';
+import { useAuth } from '../../core/context/AuthContext';
 import { useDomains } from '../../core/context/DomainContext';
 import { useGeoLookup } from '../../core/context/GeoLookupContext';
 import { DomainChip } from '../domains/DomainChip';
 import { AiSuggestionBar } from './components/AiSuggestionBar';
+import { AssigneeModal } from './AssigneeModal';
 import { LeadFromConversationModal } from './LeadFromConversationModal';
 import { ComposerFiles } from './components/ComposerFiles';
 import { MessageMedia } from './components/MessageMedia';
@@ -57,6 +59,7 @@ import {
   formatArabicDateTime,
   formatArabicTime,
   formatChatDateSeparator,
+  formatInboxRelativeTime,
   formatPhoneNumber,
   getLocalDateKey,
   matchesPhone,
@@ -67,7 +70,10 @@ import {
   broadcastInboxUnreadCount,
   computeConversationUnreadCount,
   computeTotalInboxUnread,
+  isAssignedAs,
   isNamedInboxContact,
+  MINE,
+  UNASSIGNED,
   isSameSenderAsPrevious,
   markConversationReadInMap,
   messageSnippet,
@@ -75,6 +81,7 @@ import {
   parseActivityTimestamp,
   readInboxReadMap,
   sortConversationsByActivity,
+  waitingConversations,
 } from '../../core/utils/inbox';
 import {
   ActionMenu,
@@ -162,6 +169,7 @@ export function InboxPage() {
   const geoLookup = useGeoLookup();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messagesMap, setMessagesMap] = useState<Record<string, MessageItem[]>>({});
@@ -171,7 +179,9 @@ export function InboxPage() {
   const [accountFilter, setAccountFilter] = useState('all');
   const [labels, setLabels] = useState<WhatsAppLabel[]>([]);
   const [labelFilter, setLabelFilter] = useState('all');
+  const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [waitingOnly, setWaitingOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [readAtMap, setReadAtMap] = useState<Record<string, number>>(() => readInboxReadMap());
   const [loadingList, setLoadingList] = useState(true);
@@ -192,6 +202,7 @@ export function InboxPage() {
   // New chat modal
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [emailsFor, setEmailsFor] = useState<ConversationItem | null>(null);
+  const [assigneeFor, setAssigneeFor] = useState<ConversationItem | null>(null);
   const [leadFor, setLeadFor] = useState<ConversationItem | null>(null);
   const [newPhone, setNewPhone] = useState('');
   const [newName, setNewName] = useState('');
@@ -244,6 +255,7 @@ export function InboxPage() {
   useEffect(() => {
     setAccountFilter('all');
     setLabelFilter('all');
+    setAssigneeFilter('all');
     void loadConversations();
     getWhatsAppAccounts()
       .then(setAccounts)
@@ -341,6 +353,7 @@ export function InboxPage() {
                 lastMessageAt: mapped.createdAt || new Date().toISOString(),
                 timeLabel: 'الآن',
                 lastMessageDirection: mapped.direction,
+                waitingSince: mapped.direction === 'incoming' ? c.waitingSince ?? mapped.createdAt : null,
                 unreadCountRaw:
                   mapped.direction === 'incoming' && !isCurrentlyOpen
                     ? (c.unreadCountRaw ?? 0) + 1
@@ -390,6 +403,8 @@ export function InboxPage() {
         }
         return changed ? next : prev;
       });
+      // The customer waits again, since when only the server knows.
+      if (nextStatus === 'failed') void loadConversations(true, true);
     };
 
     /** The file of a message has arrived. */
@@ -623,13 +638,35 @@ export function InboxPage() {
   // The chosen label may be gone from the phone, or belong to another number than the chosen one.
   const chosenLabel = labelChoices.some(({ value }) => value === labelFilter) ? labelFilter : 'all';
 
-  const filteredConversations = useMemo(() => {
+  const assigneeOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const { assigneeId, assigneeName } of conversations)
+      if (assigneeId && assigneeId !== user?.id) names.set(assigneeId, assigneeName || names.get(assigneeId) || 'موظف آخر');
+    return [
+      { value: 'all', label: 'كل المسؤولين' },
+      { value: MINE, label: 'محادثاتي' },
+      { value: UNASSIGNED, label: 'بدون مسؤول' },
+      ...[...names].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'ar')),
+    ];
+  }, [conversations, user?.id]);
+  // The chosen employee may have no conversations left.
+  const chosenAssignee = assigneeOptions.some(({ value }) => value === assigneeFilter) ? assigneeFilter : 'all';
+
+  const listedConversations = useMemo(() => {
     const labelled = chosenLabel === 'all' ? null : conversationsWithLabel(labels, chosenLabel);
+    return conversations.filter(
+      (c) =>
+        (accountFilter === 'all' || c.whatsappAccountId === accountFilter) &&
+        (!labelled || labelled.has(c.id)) &&
+        isAssignedAs(c.assigneeId, chosenAssignee, user?.id),
+    );
+  }, [conversations, accountFilter, labels, chosenLabel, chosenAssignee, user?.id]);
+  const waiting = useMemo(() => waitingConversations(listedConversations), [listedConversations]);
+
+  const filteredConversations = useMemo(() => {
     const q = normalizeSearchText(search);
-    const sorted = sortConversationsByActivity(conversations);
+    const sorted = waitingOnly ? waiting : sortConversationsByActivity(listedConversations);
     return sorted.filter((c) => {
-      if (accountFilter !== 'all' && c.whatsappAccountId !== accountFilter) return false;
-      if (labelled && !labelled.has(c.id)) return false;
       if (unreadOnly && (unreadByConv[c.id] || 0) === 0) return false;
       if (!q) return true;
       return (
@@ -638,7 +675,7 @@ export function InboxPage() {
         matchesPhone(c.phone, search)
       );
     });
-  }, [conversations, accountFilter, labels, chosenLabel, unreadOnly, unreadByConv, search]);
+  }, [listedConversations, waiting, waitingOnly, unreadOnly, unreadByConv, search]);
 
   // Numbers of the chosen domain, with those that moved away but still have conversations here.
   const accountOptions = useMemo(() => {
@@ -695,6 +732,7 @@ export function InboxPage() {
                   lastMessageAt: sentAt,
                   timeLabel: 'الآن',
                   lastMessageDirection: 'outgoing',
+                  waitingSince: null,
                   unreadCountRaw: 0,
                 }
               : c,
@@ -715,6 +753,7 @@ export function InboxPage() {
         timeLabel: formatArabicTime(nowIso),
         fullDateLabel: formatArabicDateTime(nowIso),
         status: 'failed',
+        senderName: user?.name || null,
         error: apiErrorMessage(err, 'تعذر الاتصال بالخادم'),
         mediaState: file ? 'ready' : null,
         mediaName: file?.name || null,
@@ -866,6 +905,23 @@ export function InboxPage() {
                   />
                 </div>
               )}
+              <div className="inbox-account-filter">
+                <Select
+                  ariaLabel="تصفية المحادثات حسب المسؤول"
+                  value={chosenAssignee}
+                  onChange={setAssigneeFilter}
+                  options={assigneeOptions}
+                />
+              </div>
+              <button
+                type="button"
+                aria-pressed={waitingOnly}
+                className={`inbox-unread-chip tabular-nums ${waitingOnly ? 'is-active' : ''}`}
+                title="محادثات لم يُرد على آخر رسائل العميل فيها، الأقدم انتظاراً أولاً"
+                onClick={() => setWaitingOnly((prev) => !prev)}
+              >
+                بانتظار الرد{waiting.length > 0 && ` (${waiting.length})`}
+              </button>
               <button
                 type="button"
                 aria-pressed={unreadOnly}
@@ -881,7 +937,9 @@ export function InboxPage() {
             {loadingList && conversations.length === 0 ? (
               <div className="empty-box">جاري تحميل المحادثات...</div>
             ) : filteredConversations.length === 0 ? (
-              <div className="empty-box">لا توجد محادثات مطابقة</div>
+              <div className="empty-box">
+                {waitingOnly && waiting.length === 0 ? 'لا توجد محادثات بانتظار الرد' : 'لا توجد محادثات مطابقة'}
+              </div>
             ) : (
               filteredConversations.map((conv) => {
                 const isActive = conv.id === activeId;
@@ -889,6 +947,8 @@ export function InboxPage() {
                 const isUnread = unreadCount > 0;
                 const hasName = isNamedInboxContact(conv);
                 const formattedPhone = formatPhoneNumber(conv.phone || conv.contactName);
+                // The time shown is the one that the list is sorted by.
+                const waitingSince = waitingOnly ? conv.waitingSince : null;
                 return (
                   <button
                     key={conv.id}
@@ -919,12 +979,14 @@ export function InboxPage() {
                         <span
                           className="inbox-conv-time tabular-nums"
                           title={
-                            conv.lastMessageAt
-                              ? formatArabicDateTime(conv.lastMessageAt)
-                              : undefined
+                            waitingSince
+                              ? `بانتظار الرد منذ ${formatArabicDateTime(waitingSince)}`
+                              : conv.lastMessageAt
+                                ? formatArabicDateTime(conv.lastMessageAt)
+                                : undefined
                           }
                         >
-                          {conv.timeLabel}
+                          {waitingSince ? formatInboxRelativeTime(waitingSince) : conv.timeLabel}
                         </span>
                       </div>
                       <div className="inbox-conv-sub">
@@ -945,6 +1007,11 @@ export function InboxPage() {
                         )}
                         <LabelDots labels={labelsOf.get(conv.id)} />
                         <DomainChip domainId={conv.domainId} />
+                        {conv.assigneeId && (
+                          <span className="inbox-assignee-chip" dir="auto" title={`المسؤول: ${conv.assigneeName || 'موظف آخر'}`}>
+                            {conv.assigneeId === user?.id ? 'أنت' : conv.assigneeName || 'موظف آخر'}
+                          </span>
+                        )}
                         {isUnread && (
                           <span
                             className="inbox-unread-badge tabular-nums"
@@ -1045,6 +1112,14 @@ export function InboxPage() {
                           {accountOptions.length > 1 && replyAccountName && (
                             <div className="inbox-thread-phone">الرد من: <bdi>{replyAccountName}</bdi></div>
                           )}
+                          <button
+                            type="button"
+                            className="inbox-assignee-btn"
+                            title="تغيير مسؤول المحادثة"
+                            onClick={() => setAssigneeFor(activeConversation)}
+                          >
+                            المسؤول: <bdi>{activeConversation.assigneeId ? activeConversation.assigneeName || 'موظف آخر' : 'غير محدد'}</bdi>
+                          </button>
                           <LabelDots labels={labelsOf.get(activeConversation.id)} showNames />
                         </div>
                       </>
@@ -1217,6 +1292,15 @@ export function InboxPage() {
                                 dir="rtl"
                                 title={fullDateTooltip}
                               >
+                                {msg.direction === 'outgoing' && (
+                                  <span
+                                    className="inbox-msg-sender"
+                                    dir="auto"
+                                    title={msg.senderName ? `أرسلها: ${msg.senderName}` : 'أُرسلت من الهاتف أو قبل تسجيل أسماء الموظفين'}
+                                  >
+                                    {msg.senderName || 'غير محدد'}
+                                  </span>
+                                )}
                                 <span>{timeOnly}</span>
                                 {msg.direction === 'outgoing' && msg.status && (
                                   msg.status === 'failed' ? (
@@ -1395,6 +1479,23 @@ export function InboxPage() {
           customerId={emailsFor.customerId}
           customerName={emailsFor.contactName}
           onClose={() => setEmailsFor(null)}
+        />
+      )}
+
+      {assigneeFor && (
+        <AssigneeModal
+          key={assigneeFor.id}
+          conversation={assigneeFor}
+          onClose={() => setAssigneeFor(null)}
+          onSaved={(assignee) => {
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === assigneeFor.id ? { ...c, assigneeId: assignee?.id ?? null, assigneeName: assignee?.name ?? '' } : c,
+              ),
+            );
+            setAssigneeFor(null);
+            showToast(assignee ? `مسؤول المحادثة الآن: ${assignee.name}` : 'أصبحت المحادثة بدون مسؤول');
+          }}
         />
       )}
 

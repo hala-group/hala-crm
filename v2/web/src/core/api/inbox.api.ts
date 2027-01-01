@@ -22,10 +22,15 @@ export interface ConversationItem {
   timeLabel: string;
   lastMessageDirection: 'incoming' | 'outgoing' | null;
   lastMessageStatus: string | null;
+  /** Time of the customer's first message without a reply; empty when nothing waits. */
+  waitingSince: string | null;
   unreadCountRaw?: number;
   whatsappAccountId: string | null;
   customerId: string | null;
   leadId: string | null;
+  /** The responsible employee. Everyone else can still open the conversation. */
+  assigneeId: string | null;
+  assigneeName: string;
   /** The lead can still be worked on. */
   hasOpenLead: boolean;
 }
@@ -40,6 +45,8 @@ export interface MessageItem {
   timeLabel: string;
   fullDateLabel: string;
   status: string;
+  /** The employee who sent it from the CRM; empty when that is not known. */
+  senderName: string | null;
   /** Why it was not sent. */
   error: string | null;
   mediaState: 'pending' | 'ready' | 'failed' | null;
@@ -47,6 +54,11 @@ export interface MessageItem {
   /** Only while it is not on the server: the chosen file, and the ID that keeps a repeated request from sending twice. */
   file?: File;
   clientId?: string;
+}
+
+export interface Assignee {
+  id: string;
+  name: string;
 }
 
 export interface RawConversation {
@@ -57,11 +69,15 @@ export interface RawConversation {
   last_message_at?: string | null;
   last_message_direction?: string;
   last_message_status?: string;
+  /** Sent with the list only, not with live updates. */
+  waiting_since?: string | null;
   unread_count?: number;
   unreadCount?: number;
   whatsapp_account_id?: string | null;
   customer_id?: string | null;
   customer?: { name?: string; city?: string; country?: string; source?: string } | null;
+  assigned_to?: string | null;
+  assignee?: Assignee | null;
   lead_id?: string | null;
   lead?: { name?: string; stage?: string } | null;
 }
@@ -75,6 +91,7 @@ export interface RawMessage {
   content_type?: string;
   content?: string;
   status?: string;
+  sent_by_name?: string | null;
   error?: string | null;
   media_state?: MessageItem['mediaState'];
   media_name?: string | null;
@@ -118,10 +135,13 @@ export function mapRawConversation(c: RawConversation): ConversationItem {
     timeLabel: c.last_message_at ? formatInboxRelativeTime(c.last_message_at) : 'الآن',
     lastMessageDirection: dir,
     lastMessageStatus: c.last_message_status || null,
+    waitingSince: c.waiting_since !== undefined ? c.waiting_since : dir === 'incoming' ? c.last_message_at || null : null,
     unreadCountRaw: rawUnread,
     whatsappAccountId: c.whatsapp_account_id || null,
     customerId: c.customer_id || null,
     leadId: c.lead_id || null,
+    assigneeId: c.assigned_to || null,
+    assigneeName: c.assignee?.name || '',
     hasOpenLead: Boolean(c.lead_id) && !['converted', 'closed'].includes(c.lead?.stage || ''),
   };
 }
@@ -139,9 +159,15 @@ export function mergeRawConversation(current: ConversationItem | undefined, raw:
     const { leadId, hasOpenLead } = current;
     Object.assign(next, { leadId, hasOpenLead });
   }
+  if (raw.assigned_to === undefined) next.assigneeId = current.assigneeId;
+  if (raw.assignee === undefined && next.assigneeId === current.assigneeId) next.assigneeName = current.assigneeName;
   if (raw.last_message === undefined) {
     const { lastMessage, lastMessageDirection, lastMessageStatus } = current;
     Object.assign(next, { lastMessage, lastMessageDirection, lastMessageStatus });
+  }
+  if (raw.waiting_since === undefined) {
+    if (raw.last_message === undefined) next.waitingSince = current.waitingSince;
+    else if (next.lastMessageDirection === 'incoming') next.waitingSince = current.waitingSince ?? next.waitingSince;
   }
   return next;
 }
@@ -157,6 +183,7 @@ export function mapRawMessage(m: RawMessage): MessageItem {
     timeLabel: formatArabicTime(m.created_at),
     fullDateLabel: formatArabicDateTime(m.created_at),
     status: m.status ? String(m.status).toLowerCase() : '',
+    senderName: m.sent_by_name || null,
     error: m.error || null,
     mediaState: m.media_state || null,
     mediaName: m.media_name || null,
@@ -241,5 +268,11 @@ export async function startConversation(dto: {
   const message = mapRawMessage(res.message);
   return { conversation, message };
 }
+
+export const getAssignees = (conversationId: string): Promise<{ can_change: boolean; users: Assignee[] }> =>
+  apiRequest(`/inbox/conversations/${conversationId}/assignees`);
+
+export const assignConversation = (conversationId: string, userId: string | null): Promise<{ assignee: Assignee | null }> =>
+  apiRequest(`/inbox/conversations/${conversationId}/assign`, { method: 'POST', body: JSON.stringify({ user_id: userId }) });
 
 export const getWhatsAppLabels = (): Promise<WhatsAppLabel[]> => apiRequest<WhatsAppLabel[]>('/inbox/labels');

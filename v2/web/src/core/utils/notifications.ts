@@ -268,6 +268,7 @@ export function resolveNotificationTargetUrl(
     return refId ? `/orders/${encodeURIComponent(refId)}` : '/orders';
   }
 
+  if (refType === 'conversation' && refId) return `/inbox?conversationId=${encodeURIComponent(refId)}`;
   if (category === 'messages') return '/inbox';
   if (category === 'expiry' || category === 'tasks') {
     if (refId) return `/orders/${encodeURIComponent(refId)}`;

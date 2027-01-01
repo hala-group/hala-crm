@@ -6,10 +6,14 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import type {} from 'multer';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { sendStored } from '../../common/storage';
 import { MAX_MEDIA_BYTES } from '../../common/utils/media.util';
+import type { SessionUser } from '../session/session.service';
+import { AssignmentService } from './assignment.service';
+import { AssignConversationDto, AssigneeChoicesDto } from './dto/assign-conversation.dto';
 import { SendFileDto, SendMessageDto, StartConversationDto } from './dto/send-message.dto';
 import { InboxService } from './inbox.service';
 import { LabelDto, LabelsService } from './labels.service';
@@ -22,6 +26,7 @@ export class InboxController {
   constructor(
     private readonly inboxService: InboxService,
     private readonly labels: LabelsService,
+    private readonly assignment: AssignmentService,
   ) {}
 
   @Get('conversations')
@@ -44,8 +49,8 @@ export class InboxController {
 
   @Post('conversations')
   @ApiOperation({ summary: 'بدء محادثة جديدة مع رقم هاتف وإرسال الرسالة الأولى' })
-  async startConversation(@TenantId() tenantId: string, @Body() dto: StartConversationDto) {
-    return this.inboxService.startConversation(tenantId, dto);
+  async startConversation(@TenantId() tenantId: string, @Body() dto: StartConversationDto, @CurrentUser() user: SessionUser) {
+    return this.inboxService.startConversation(tenantId, dto, user.userId);
   }
 
   @Get('conversations/:id/messages')
@@ -57,8 +62,13 @@ export class InboxController {
 
   @Post('conversations/:id/messages')
   @ApiOperation({ summary: 'إرسال رسالة نصية في محادثة' })
-  async sendMessage(@TenantId() tenantId: string, @Param('id', IsObjectIdPipe) id: string, @Body() dto: SendMessageDto) {
-    return this.inboxService.sendMessage(tenantId, id, dto);
+  async sendMessage(
+    @TenantId() tenantId: string,
+    @Param('id', IsObjectIdPipe) id: string,
+    @Body() dto: SendMessageDto,
+    @CurrentUser() user: SessionUser,
+  ) {
+    return this.inboxService.sendMessage(tenantId, id, dto, user.userId);
   }
 
   @Post('conversations/:id/files')
@@ -69,16 +79,37 @@ export class InboxController {
     @TenantId() tenantId: string,
     @Param('id', IsObjectIdPipe) id: string,
     @Body() dto: SendFileDto,
+    @CurrentUser() user: SessionUser,
     @UploadedFile() file?: Express.Multer.File,
   ) {
     if (!file?.size) throw new BadRequestException('لم يتم تزويد أي ملف للإرسال');
-    return this.inboxService.sendFile(tenantId, id, file, dto);
+    return this.inboxService.sendFile(tenantId, id, file, dto, user.userId);
   }
 
   @Post('conversations/:id/read')
   @ApiOperation({ summary: 'تعيين المحادثة كمقروءة وتصفير عداد الرسائل غير المقروءة' })
   async markAsRead(@TenantId() tenantId: string, @Param('id', IsObjectIdPipe) id: string) {
     return this.inboxService.markConversationAsRead(tenantId, id);
+  }
+
+  @Get('conversations/:id/assignees')
+  @ApiOperation({ summary: 'الموظفون الذين يمكن للمستخدم تعيينهم مسؤولين عن المحادثة' })
+  @ApiOkResponse({ type: AssigneeChoicesDto })
+  findAssignees(
+    @TenantId() tenantId: string, @Param('id', IsObjectIdPipe) id: string, @CurrentUser() user: SessionUser,
+  ): Promise<AssigneeChoicesDto> {
+    return this.assignment.choices(tenantId, id, user);
+  }
+
+  @Post('conversations/:id/assign')
+  @ApiOperation({ summary: 'تعيين الموظف المسؤول عن المحادثة أو إلغاء تعيينه' })
+  assign(
+    @TenantId() tenantId: string,
+    @Param('id', IsObjectIdPipe) id: string,
+    @Body() dto: AssignConversationDto,
+    @CurrentUser() user: SessionUser,
+  ) {
+    return this.assignment.assign(tenantId, id, dto.user_id, user);
   }
 
   @Get('messages/:id/media')

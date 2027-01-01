@@ -133,6 +133,18 @@ describe('groupNotifications', () => {
     assert.equal(item.targetUrl, '/leads');
   });
 
+  it('opens the conversation that an employee became responsible for', () => {
+    const item = mapRawNotification({
+      id: 'c-1',
+      title: 'أُسندت إليك محادثة: لينا',
+      category: 'messages',
+      reference_type: 'conversation',
+      reference_id: 'talk-1',
+      created_at: '2027-01-01T09:00:00Z',
+    });
+    assert.equal(item.targetUrl, '/inbox?conversationId=talk-1');
+  });
+
   it('shows the whole notice about an absent employee and opens the team', () => {
     const item = mapRawNotification({
       id: 'a-1',

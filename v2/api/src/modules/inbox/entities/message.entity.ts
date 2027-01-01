@@ -2,6 +2,7 @@ import { Prop } from '@nestjs/mongoose';
 import { SchemaTypes } from 'mongoose';
 import { BelongsTo, Entity, Index, RefId } from '../../../database/entity';
 import { Tenant } from '../../tenants/entities/tenant.entity';
+import { User } from '../../users/entities/user.entity';
 import { WhatsappAccount } from '../../whatsapp/entities/whatsapp-account.entity';
 import { Conversation } from './conversation.entity';
 
@@ -67,6 +68,17 @@ export class Message {
 
   @Prop({ type: String, enum: MessageContentType, default: MessageContentType.TEXT })
   content_type: MessageContentType;
+
+  /** The employee who sent it from here. Empty for messages of customers and those written on the phone. */
+  @RefId({ nullable: true })
+  sent_by: string | null;
+
+  @BelongsTo(() => User, 'sent_by', { onDelete: 'SET NULL' })
+  sender: User | null;
+
+  /** The name at the time of sending, which stays when the employee is deleted. */
+  @Prop({ type: String, maxlength: 255, default: null })
+  sent_by_name: string | null;
 
   /** The text, or the caption of a file. */
   @Prop({ type: String, default: '' })
