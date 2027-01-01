@@ -238,8 +238,8 @@ export function InboxPage() {
       setConversations(list);
       setConnectionError(false);
       setActiveId((prev) => {
-        if (preserveActive && prev && list.some((c) => c.id === prev)) return prev;
-        return list[0]?.id || null;
+        // Nothing opens by itself: opening a conversation marks it as read.
+        return preserveActive && prev && list.some((c) => c.id === prev) ? prev : null;
       });
     } catch {
       if (silent) {
@@ -861,7 +861,7 @@ export function InboxPage() {
         </div>
       )}
 
-      <div className={`inbox-shell ${mobileShowThread ? 'is-thread-open' : ''}`}>
+      <div className={`inbox-shell ${mobileShowThread && activeConversation ? 'is-thread-open' : ''}`}>
         {/* Conversations List Column */}
         <aside className="inbox-list-col" aria-label="قائمة رسائل العملاء">
           <div className="inbox-list-controls">
@@ -1050,7 +1050,11 @@ export function InboxPage() {
                     className="inbox-mobile-back"
                     aria-label="العودة للمحادثات"
                     title="العودة للمحادثات"
-                    onClick={() => setMobileShowThread(false)}
+                    onClick={() => {
+                      // Left open behind the list, it would mark new messages as read.
+                      setActiveId(null);
+                      setMobileShowThread(false);
+                    }}
                   >
                     <ArrowRight size={20} strokeWidth={1.85} />
                   </button>
