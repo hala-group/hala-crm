@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, Pencil, Plus, Trash2 } from 'lucide-react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { apiErrorMessage } from '../../core/api/client';
 import { deleteTask, getTasks, updateTask, type Task, type TaskStatus, type TaskView } from '../../core/api/tasks.api';
@@ -7,7 +7,7 @@ import { getUsers, type TeamUser } from '../../core/api/users.api';
 import { useAuth } from '../../core/context/AuthContext';
 import { formatArabicDateTime } from '../../core/utils/format';
 import { isAdminRole, isSupervisorRole } from '../../core/utils/permissions';
-import { dueLabel, TASK_GROUPS, taskGroup, TASKS_CHANGED_EVENT } from '../../core/utils/tasks';
+import { colorHex, dayLabel, TASK_GROUPS, taskGroup, TASKS_CHANGED_EVENT, timeLabel } from '../../core/utils/tasks';
 import { GoogleCalendarCard } from '../../layout/components/GoogleCalendarCard';
 import { Alert, Badge, Button, Checkbox, PageModule } from '../../ui';
 import { ConfirmActionModal } from '../settings/modals/ConfirmActionModal';
@@ -124,22 +124,27 @@ export function TasksPage() {
           <PageModule key={group.id} title={group.label ? `${group.label} (${group.tasks.length})` : undefined} noPadding>
             <ul className="task-list">
               {group.tasks.map((task) => (
-                <li key={task.id} className={`task-row ${task.is_done ? 'is-done' : ''}`}>
+                <li
+                  key={task.id}
+                  className={`task-row ${task.is_done ? 'is-done' : ''} ${task.color ? 'has-color' : ''}`}
+                  style={{ '--task-color': colorHex(task.color) } as CSSProperties}
+                >
                   <Checkbox
                     checked={task.is_done}
                     disabled={busy}
                     ariaLabel={`${task.is_done ? 'إعادة فتح' : 'إنجاز'}: ${task.title}`}
                     onChange={(is_done) => void run(() => updateTask(task.id, { is_done }))}
                   />
+                  {task.due_at && (
+                    <div className={`task-time ${group.id === 'late' ? 'is-late' : ''}`}>
+                      <span className="task-hours">{timeLabel(task)}</span>
+                      {group.id !== 'today' && <span>{dayLabel(task)}</span>}
+                    </div>
+                  )}
                   <div className="task-text">
                     <bdi className="task-title">{task.title}</bdi>
                     {task.notes && <div className="task-notes"><bdi>{task.notes}</bdi></div>}
                     <div className="task-meta">
-                      {task.due_at && (
-                        <span className={group.id === 'late' ? 'is-late' : undefined}>
-                          <CalendarDays size={13} aria-hidden="true" /> {dueLabel(task)}
-                        </span>
-                      )}
                       {task.done_at && <span>تمت {formatArabicDateTime(task.done_at)}</span>}
                       {view === 'given' && task.user_name && <span>الموظف: <bdi>{task.user_name}</bdi></span>}
                       {view === 'mine' && task.given_by && <span>من <bdi>{task.given_by}</bdi></span>}

@@ -1,9 +1,9 @@
 import { Prop } from '@nestjs/mongoose';
+import type { GoogleProblem } from '../../../common/google/google-client';
 import { BelongsTo, Entity, Hidden, Index, RefId } from '../../../database/entity';
 import { TenantBaseEntity } from '../../../common/entities/tenant-base.entity';
 
-/** Why the calendar is not up to date: the permission is gone, the Google project is not set up right, or no answer. */
-export type CalendarProblem = 'access' | 'setup' | 'connection';
+export type CalendarProblem = GoogleProblem;
 
 /** The Google account that an employee gets the follow-ups in. */
 @Entity('google_calendar_connections')
@@ -29,9 +29,17 @@ export class GoogleCalendarConnection extends TenantBaseEntity {
   @Prop({ type: String, default: null })
   tasks_calendar_id: string | null;
 
+  /** The names that both calendars were last given, to rename them once when the names in the code change. */
+  @Prop({ type: String, default: null })
+  calendar_names: string | null;
+
   /** Up to where the changes in it have been read. */
   @Prop({ type: String, default: null })
   tasks_sync_token: string | null;
+
+  /** What of the events was taken over when they were last all read; see `TaskSyncService`. */
+  @Prop({ type: Number, default: 0 })
+  tasks_read_version: number;
 
   /** Address of the interface, for the links in the events. */
   @Prop({ type: String, required: true })
@@ -100,7 +108,7 @@ export class GoogleTaskEvent extends TenantBaseEntity {
   @Prop({ type: String, default: '' })
   event_hash: string;
 
-  /** How long the event is, which a task does not know. */
+  /** How long the event is. Of several whole days, the task knows only the first. */
   @Prop({ type: Number, default: null })
   length_ms: number | null;
 

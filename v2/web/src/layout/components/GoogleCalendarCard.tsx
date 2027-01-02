@@ -44,7 +44,7 @@ export function GoogleCalendarCard() {
     await load();
     setNotice(calendar_removed
       ? 'تم الفصل وحذف تقويمي النظام من حسابك في جوجل.'
-      : 'تم الفصل، لكن جوجل لم يسمح بحذف التقويمين. احذف «متابعات Hala» و«مهام Hala» من تقويم جوجل بنفسك.');
+      : 'تم الفصل، لكن جوجل لم يسمح بحذف التقويمين. احذف «HG SOCIAL» و«HG TASK» من تقويم جوجل بنفسك.');
   });
 
   if (!status) return error ? <Alert tone="critical">{error}</Alert> : null;
@@ -67,14 +67,14 @@ export function GoogleCalendarCard() {
       {notice && <Alert tone="info">{notice}</Alert>}
       {state?.hint && <Alert tone="warning">{state.hint}</Alert>}
       {!connection && (
-        <p className="domain-muted">يُضاف إلى حسابك تقويمان: «متابعات Hala» لمواعيد المتابعة، و«مهام Hala» للمهام. ما تكتبه في «مهام Hala» يظهر هنا كمهمة. لا يرى النظام تقاويمك الأخرى.</p>
+        <p className="domain-muted">يُضاف إلى حسابك تقويمان: «HG SOCIAL» لمواعيد المتابعة، و«HG TASK» للمهام. ما تكتبه في «HG TASK» يظهر هنا كمهمة. لا يرى النظام تقاويمك الأخرى.</p>
       )}
       {connection?.synced_at && (
-        <p className="domain-muted">آخر تحديث: {formatArabicDateTime(connection.synced_at)}. لتضيف مهمة من جوجل اختر لها تقويم «مهام Hala». المتابعات تتعدل من النظام فقط.</p>
+        <p className="domain-muted">آخر تحديث: {formatArabicDateTime(connection.synced_at)}. لتضيف مهمة من جوجل اختر لها تقويم «HG TASK». المتابعات تتعدل من النظام فقط.</p>
       )}
       {isAsking ? (
         <>
-          <p className="domain-muted">سيُحذف تقويما «متابعات Hala» و«مهام Hala» من حسابك في جوجل. المتابعات والمهام تبقى في النظام كما هي.</p>
+          <p className="domain-muted">سيُحذف تقويما «HG SOCIAL» و«HG TASK» من حسابك في جوجل. المتابعات والمهام تبقى في النظام كما هي.</p>
           <div className="calendar-card-actions">
             <Button variant="destructive" size="sm" loading={busy} disabled={busy} onClick={() => void disconnect()}>فصل وحذف التقويمين</Button>
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setIsAsking(false)}>تراجع</Button>

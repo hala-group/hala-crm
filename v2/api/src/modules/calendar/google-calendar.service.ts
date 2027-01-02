@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { setTimeout as wait } from 'node:timers/promises';
+import { GoogleError } from '../../common/google/google-client';
 import { SecretBox } from '../../common/utils/secret-box.util';
 import { corsOrigins } from '../../config/cors';
 import { InjectRepository, Repository } from '../../database';
@@ -9,7 +10,7 @@ import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import type { SessionUser } from '../session/session.service';
 import { CalendarSyncService } from './calendar-sync.service';
 import { type CalendarProblem, GoogleCalendarConnection } from './entities/google-calendar.entities';
-import { GoogleCalendarClient, GoogleError } from './google-calendar.client';
+import { GoogleCalendarClient } from './google-calendar.client';
 
 /** The page of the interface that Google sends the user back to. It must be allowed in the Google project. */
 const RETURN_PATH = '/calendar/google';

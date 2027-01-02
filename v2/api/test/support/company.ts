@@ -1,9 +1,11 @@
+import { runAsSystem } from '../../src/database';
 import { AttendanceRecord } from '../../src/modules/attendance/entities/attendance-record.entity';
 import { AuditLog, AuditLogAction } from '../../src/modules/audit-log/entities/audit-log.entity';
 import { GoogleCalendarConnection, GoogleCalendarEvent, GoogleTaskEvent } from '../../src/modules/calendar/entities/google-calendar.entities';
 import { Task } from '../../src/modules/tasks/entities/task.entity';
 import { DirectoryImport, DirectoryKind, DirectoryRecord } from '../../src/modules/directory/entities/directory-record.entity';
 import { EmailMailbox, EmailMessage } from '../../src/modules/emails/entities/email.entities';
+import { DriveAccess, DriveConnection, DriveItem } from '../../src/modules/drive/entities/drive.entities';
 import { UserFile } from '../../src/modules/files/entities/user-file.entity';
 import { DomainMember } from '../../src/modules/domains/entities/domain-member.entity';
 import { Service } from '../../src/modules/domains/entities/service.entity';
@@ -83,6 +85,14 @@ export async function fillCompany(db: Fixtures, mark: string, companyId?: string
   const file = await db.save(UserFile, {
     ...own, owner_id: rep.id, original_name: mark, display_name: mark, stored_name: mark, mime_type: 'text/plain', extension: 'txt', size_bytes: 5, storage_rel_path: `none/${mark}`,
   });
+  // A company has one, also when it is filled again for a second domain.
+  const driveConnection =
+    (await runAsSystem(() => db.repository(DriveConnection).findOne({ where: own }))) ??
+    (await db.save(DriveConnection, { ...own, google_email: `${mark}@drive.test`, refresh_token: `secret-${mark}` }));
+  const driveItem = await db.save(DriveItem, {
+    ...own, connection_id: driveConnection.id, drive_id: mark, name: mark, is_folder: true, can_edit: true, can_add: true, can_trash: true,
+  });
+  const driveAccess = await db.save(DriveAccess, { ...own, drive_id: mark, grants: [{ user_id: rep.id, level: 'manage' }] });
   const userDevice = await db.save(UserDevice, { ...user, device_id: mark, device_name: mark });
   const attendance = await db.save(AttendanceRecord, {
     ...user, shift_date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), device_name: mark, check_in_time: new Date(),
@@ -120,7 +130,7 @@ export async function fillCompany(db: Fixtures, mark: string, companyId?: string
       users: rep, customers: customer, leads: lead, 'lead-distributions': distribution, queueItem, orders: order, notes: note, interest, items: item, payments: payment,
       notifications: notification, tokens: token, accounts: account, conversations: conversation, messages: message,
       authKey, lease, event, label, labelChat,
-      audit, files: file, 'user-devices': userDevice, attendance, chat, chatMessage, directory, directoryImport, calendar, calendarEvent, tasks: task, taskEvent, 'email-mailboxes': mailbox, emails: email, waitingEmail,
+      audit, files: file, drive: driveItem, driveConnection, driveAccess, 'user-devices': userDevice, attendance, chat, chatMessage, directory, directoryImport, calendar, calendarEvent, tasks: task, taskEvent, 'email-mailboxes': mailbox, emails: email, waitingEmail,
     },
   };
 }

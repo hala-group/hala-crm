@@ -30,6 +30,7 @@ import { GeoModule } from './modules/geo/geo.module';
 import { InboxModule } from './modules/inbox/inbox.module';
 import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
 import { FilesModule } from './modules/files/files.module';
+import { DriveModule } from './modules/drive/drive.module';
 import { TeamChatModule } from './modules/team-chat/team-chat.module';
 import { MailModule } from './modules/mail/mail.module';
 import { UserDevicesModule } from './modules/user-devices/user-devices.module';
@@ -69,6 +70,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
     InboxModule,
     WhatsappModule,
     FilesModule,
+    DriveModule,
     TeamChatModule,
     MailModule,
     UserDevicesModule,

@@ -1,11 +1,18 @@
 import { apiRequest } from './client';
 
+/** The colors of events in Google Calendar. */
+export type TaskColor =
+  | 'lavender' | 'sage' | 'grape' | 'flamingo' | 'banana' | 'tangerine' | 'peacock' | 'graphite' | 'blueberry' | 'basil' | 'tomato';
+
 export interface Task {
   id: string;
   title: string;
   notes: string | null;
-  /** For a whole day, midnight UTC of that date. */
+  /** When it starts. For a whole day, midnight UTC of that date. */
   due_at: string | null;
+  /** Null without an end, and for a whole day. */
+  ends_at: string | null;
+  color: TaskColor | null;
   is_all_day: boolean;
   is_done: boolean;
   done_at: string | null;
@@ -25,6 +32,8 @@ export interface TaskValues {
   notes: string | null;
   /** A date alone for a whole day. */
   due_at: string | null;
+  ends_at: string | null;
+  color: TaskColor | null;
   is_all_day: boolean;
   user_id: string;
 }

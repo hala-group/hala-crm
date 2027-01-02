@@ -56,6 +56,7 @@ export function fixtures(database: Database) {
     });
 
   return {
+    repository: <T extends object>(entity: new () => T) => database.repository(entity),
     save,
     service,
     domain,
@@ -129,7 +130,6 @@ export async function openTestDatabase() {
 
   return {
     database,
-    repository: database.repository.bind(database),
     domains: new DomainsService(
       database.repository(Domain),
       database.repository(Service),

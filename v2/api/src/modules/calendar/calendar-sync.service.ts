@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
+import { GoogleError } from '../../common/google/google-client';
 import { SecretBox } from '../../common/utils/secret-box.util';
 import { In, InjectRepository, Not, Repository, runAsSystem, runAsTenant } from '../../database';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -11,14 +12,15 @@ import { Tenant } from '../tenants/entities/tenant.entity';
 import { User } from '../users/entities/user.entity';
 import { GoogleCalendarConnection, GoogleCalendarEvent } from './entities/google-calendar.entities';
 import { followUpEvent } from './follow-up-event';
-import { type CalendarEvent, GoogleCalendarClient, GoogleError, newEventId } from './google-calendar.client';
-import { TaskSyncService } from './task-sync.service';
+import { type CalendarEvent, GoogleCalendarClient, newEventId } from './google-calendar.client';
+import { TASKS_CALENDAR_NAME, TaskSyncService } from './task-sync.service';
 
 const EVERY_MS = 30_000;
 const LEASE_MS = 5 * 60_000;
 /** What is not done by then waits for the next round, well before the lease ends. */
 const ROUND_MS = 60_000;
-export const CALENDAR_NAME = 'متابعات Hala';
+export const CALENDAR_NAME = 'HG SOCIAL';
+const CALENDAR_NAMES = `${CALENDAR_NAME}, ${TASKS_CALENDAR_NAME}`;
 
 const isMissing = (error: unknown) => error instanceof GoogleError && error.kind === 'missing';
 
@@ -127,6 +129,7 @@ export class CalendarSyncService implements OnModuleInit, OnModuleDestroy {
     const { id, tenant_id } = connection;
     const deadline = Date.now() + ROUND_MS;
     const access = await this.google.accessToken(this.tokenOf(connection));
+    await this.rename(connection, access);
     const newCalendar = async (name: string) => {
       const tenant = await this.tenants.findOne({ where: { id: tenant_id } });
       return this.google.createCalendar(access, name, tenant?.timezone || 'UTC');
@@ -135,6 +138,19 @@ export class CalendarSyncService implements OnModuleInit, OnModuleDestroy {
     // The tasks do not wait for a long list of follow-ups.
     const areTasksDone = await this.tasks.sync(connection, access, deadline + ROUND_MS, newCalendar);
     if (isDone && areTasksDone) await this.connections.update({ id, tenant_id }, { synced_at: new Date(), problem: null });
+  }
+
+  /** Gives calendars that were made under earlier names the current ones. */
+  private async rename(connection: GoogleCalendarConnection, access: string): Promise<void> {
+    const { id, tenant_id, calendar_id, tasks_calendar_id, calendar_names } = connection;
+    if (calendar_names === CALENDAR_NAMES) return;
+    for (const [calendarId, name] of [[calendar_id, CALENDAR_NAME], [tasks_calendar_id, TASKS_CALENDAR_NAME]] as const)
+      if (calendarId)
+        await this.google.renameCalendar(access, calendarId, name).catch((error) => {
+          // The employee deleted it. The sync makes a new one when it is needed.
+          if (!isMissing(error)) throw error;
+        });
+    await this.connections.update({ id, tenant_id }, { calendar_names: CALENDAR_NAMES });
   }
 
   /** False when something is left for the next round. */

@@ -1,22 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
-import type { CalendarProblem } from './entities/google-calendar.entities';
+import { GoogleClient, GoogleError } from '../../common/google/google-client';
 
 /** Lets the CRM make calendars of its own and work in those only. It does not show it the others. */
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
-const TIMEOUT_MS = 15_000;
-const TOKEN_MARGIN_MS = 5 * 60_000;
-
-/**
- * `missing`: the calendar or event is not there. `exists`: an event with this ID is. `expired`: the access token ended
- * before its time; the next one may still work.
- */
-export class GoogleError extends Error {
-  constructor(readonly kind: CalendarProblem | 'missing' | 'exists' | 'expired', readonly detail: string) {
-    super(`Google: ${kind} (${detail})`);
-  }
-}
 
 export interface CalendarEvent {
   summary: string;
@@ -41,6 +29,7 @@ export interface GoogleEvent {
   start?: { date?: string; dateTime?: string };
   end?: { date?: string; dateTime?: string };
   updated?: string;
+  colorId?: string | null;
   recurrence?: string[];
   recurringEventId?: string;
 }
@@ -52,6 +41,8 @@ export interface TaskEvent {
   start: { date: string | null; dateTime: string | null };
   end: { date: string | null; dateTime: string | null };
   status: 'confirmed';
+  /** Null for the color of the calendar. */
+  colorId: string | null;
 }
 export type NewTaskEvent = TaskEvent & Pick<CalendarEvent, 'source' | 'reminders' | 'visibility'>;
 
@@ -59,70 +50,19 @@ const given = (values: object) => Object.fromEntries(Object.entries(values).filt
 
 /** The requests to Google. Nothing outside this class knows its addresses. */
 @Injectable()
-export class GoogleCalendarClient {
-  protected authUrl = 'https://accounts.google.com/o/oauth2/v2/auth';
-  protected tokenUrl = 'https://oauth2.googleapis.com/token';
-  protected revokeUrl = 'https://oauth2.googleapis.com/revoke';
+export class GoogleCalendarClient extends GoogleClient {
   protected apiUrl = 'https://www.googleapis.com/calendar/v3';
 
-  private readonly tokens = new Map<string, { access: string; until: number }>();
-
-  constructor(private readonly config: ConfigService) {}
-
-  private get client() {
-    return {
-      client_id: this.config.get<string>('GOOGLE_CLIENT_ID')?.trim() ?? '',
-      client_secret: this.config.get<string>('GOOGLE_CLIENT_SECRET')?.trim() ?? '',
-    };
-  }
-
-  get isConfigured(): boolean {
-    return Boolean(this.client.client_id && this.client.client_secret);
-  }
-
-  /** The page on which the user allows the access. `prompt=consent` makes Google send a lasting token every time. */
-  consentUrl(redirect_uri: string, state: string): string {
-    const query = new URLSearchParams({
-      client_id: this.client.client_id, redirect_uri, state, response_type: 'code', access_type: 'offline',
-      prompt: 'consent select_account', scope: `openid email ${CALENDAR_SCOPE}`,
-    });
-    return `${this.authUrl}?${query}`;
-  }
-
-  async exchange(code: string, redirect_uri: string): Promise<{ refreshToken?: string; email: string; isAllowed: boolean }> {
-    const answer = await this.token({ grant_type: 'authorization_code', code, redirect_uri });
-    // Google sent this itself over TLS, so the signature needs no check.
-    const claims = JSON.parse(Buffer.from(String(answer.id_token ?? '').split('.')[1] ?? '', 'base64url').toString() || '{}');
-    return {
-      refreshToken: answer.refresh_token,
-      email: String(claims.email ?? ''),
-      // On Google's page, the user can untick single permissions.
-      isAllowed: String(answer.scope ?? '').split(' ').includes(CALENDAR_SCOPE),
-    };
-  }
-
-  /** Google gives a token for an hour. It is used again until shortly before that. */
-  async accessToken(refresh_token: string): Promise<string> {
-    const known = this.tokens.get(refresh_token);
-    if (known && known.until > Date.now()) return known.access;
-    return this.freshToken(refresh_token);
-  }
-
-  /** Also tells whether the user still allows the access. */
-  async freshToken(refresh_token: string): Promise<string> {
-    this.tokens.delete(refresh_token);
-    const { access_token, expires_in } = await this.token({ grant_type: 'refresh_token', refresh_token });
-    this.tokens.set(refresh_token, { access: access_token, until: Date.now() + (Number(expires_in) || 0) * 1000 - TOKEN_MARGIN_MS });
-    return access_token;
-  }
-
-  async revoke(token: string): Promise<void> {
-    this.tokens.delete(token);
-    await this.send(this.revokeUrl, { method: 'POST', body: new URLSearchParams({ token }) });
+  constructor(config: ConfigService) {
+    super(config, { id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET', scope: CALENDAR_SCOPE });
   }
 
   async createCalendar(access: string, summary: string, timeZone: string): Promise<string> {
     return (await this.call(access, 'POST', '/calendars', { summary, timeZone })).id;
+  }
+
+  async renameCalendar(access: string, calendarId: string, summary: string): Promise<void> {
+    await this.call(access, 'PATCH', `/calendars/${encodeURIComponent(calendarId)}`, { summary });
   }
 
   async deleteCalendar(access: string, calendarId: string): Promise<void> {
@@ -163,9 +103,9 @@ export class GoogleCalendarClient {
   }
 
   async insertTask(access: string, calendarId: string, id: string, event: NewTaskEvent): Promise<GoogleEvent> {
-    const { start, end } = event;
+    const { start, end, ...rest } = event;
     return this.call(access, 'POST', `/calendars/${encodeURIComponent(calendarId)}/events`, {
-      id, ...event, start: given(start), end: given(end),
+      id, ...given(rest), start: given(start), end: given(end),
     });
   }
 
@@ -176,49 +116,5 @@ export class GoogleCalendarClient {
 
   async deleteEvent(access: string, calendarId: string, id: string): Promise<void> {
     await this.call(access, 'DELETE', `/calendars/${encodeURIComponent(calendarId)}/events/${id}`);
-  }
-
-  private async token(values: Record<string, string>): Promise<any> {
-    const { ok, status, body } = await this.send(this.tokenUrl, {
-      method: 'POST', body: new URLSearchParams({ ...this.client, ...values }),
-    });
-    if (ok) return body;
-    const reason = typeof body?.error === 'string' ? body.error : '';
-    if (reason === 'invalid_grant') throw new GoogleError('access', reason);
-    const isSetup = ['invalid_client', 'unauthorized_client', 'redirect_uri_mismatch'].includes(reason);
-    throw new GoogleError(isSetup ? 'setup' : 'connection', reason || String(status));
-  }
-
-  private async call(access: string, method: string, path: string, content?: object): Promise<any> {
-    const { ok, status, body } = await this.send(this.apiUrl + path, {
-      method,
-      headers: { authorization: `Bearer ${access}`, ...(content ? { 'content-type': 'application/json' } : {}) },
-      body: content && JSON.stringify(content),
-    });
-    if (ok) return body;
-    const reason = String(body?.error?.errors?.[0]?.reason ?? '');
-    const detail = `${status} ${reason}`.trim();
-    if (status === 401) throw new GoogleError('expired', detail);
-    if (status === 404 || status === 410) throw new GoogleError('missing', detail);
-    if (status === 409) throw new GoogleError('exists', detail);
-    if (reason === 'accessNotConfigured') throw new GoogleError('setup', detail);
-    if (reason === 'insufficientPermissions') throw new GoogleError('access', detail);
-    throw new GoogleError('connection', detail);
-  }
-
-  private async send(url: string, init: RequestInit): Promise<{ ok: boolean; status: number; body: any }> {
-    try {
-      const response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      const text = await response.text();
-      let body: unknown = null;
-      try {
-        body = text ? JSON.parse(text) : null;
-      } catch {
-        // Not every error comes as JSON; its status is enough.
-      }
-      return { ok: response.ok, status: response.status, body };
-    } catch (error) {
-      throw new GoogleError('connection', error instanceof Error ? error.name : 'no answer');
-    }
   }
 }

@@ -95,6 +95,22 @@ describe('tasks', () => {
     expect(await change(rep, id, { due_at: null, notes: '' })).toMatchObject({ due_at: null, is_all_day: false, notes: null, title: 'new' });
   });
 
+  it('stores an end and a color', async () => {
+    const start = '2027-01-15T16:00:00+03:00';
+    const end = '2027-01-15T17:00:00+03:00';
+    const { id, ...task } = await add(rep, { due_at: start, ends_at: end, color: 'basil' });
+    expect(task).toMatchObject({ due_at: new Date(start), ends_at: new Date(end), color: 'basil' });
+    expect(await change(rep, id, { title: 'x' })).toMatchObject({ ends_at: new Date(end), color: 'basil' });
+    expect(await change(rep, id, { due_at: '2027-01-16T10:00:00Z' })).toMatchObject({ ends_at: new Date('2027-01-16T11:00:00Z') });
+    for (const ends_at of ['2027-01-16T10:00:00Z', '2027-01-15T10:00:00Z']) await expect(change(rep, id, { ends_at })).rejects.toThrow('بعد وقت البداية');
+    expect(await change(rep, id, { ends_at: null, color: null })).toMatchObject({ due_at: new Date('2027-01-16T10:00:00Z'), ends_at: null, color: null });
+    expect(await change(rep, id, { ends_at: '2027-01-17T01:00:00Z' })).toMatchObject({ ends_at: new Date('2027-01-17T01:00:00Z') });
+    expect(await change(rep, id, { due_at: '2027-01-16', is_all_day: true })).toMatchObject({ ends_at: null });
+    expect(await add(rep, { ends_at: end })).toMatchObject({ due_at: null, ends_at: null });
+    const given = await add(admin, { user_id: rep.id });
+    await expect(change(rep, given.id, { color: 'sage' })).rejects.toThrow('تحديد إنجازها');
+  });
+
   it('keeps a task whose maker was deleted, for the employee to manage', async () => {
     const { id } = await add(admin, { user_id: rep.id });
     await as(() => db.repository(User).delete({ id: admin.id, tenant_id }));
@@ -107,7 +123,7 @@ describe('tasks', () => {
     const isValid = async (type: new () => object, values: object) => (await validate(plainToInstance(type, values))).length === 0;
     expect(await isValid(CreateTaskDto, { title: ' x ', notes: null, due_at: null })).toBe(true);
     expect(await isValid(UpdateTaskDto, { is_done: true })).toBe(true);
-    for (const values of [{}, { title: '  ' }, { title: 'x'.repeat(301) }, { title: 'x', due_at: 'tomorrow' }, { title: 'x', due_at: '2027-02-30' }, { title: 'x', user_id: '1' }])
+    for (const values of [{}, { title: '  ' }, { title: 'x'.repeat(301) }, { title: 'x', due_at: 'tomorrow' }, { title: 'x', due_at: '2027-02-30' }, { title: 'x', user_id: '1' }, { title: 'x', color: 'red' }, { title: 'x', ends_at: '5' }])
       expect([values, await isValid(CreateTaskDto, values)]).toEqual([values, false]);
     for (const values of [{ title: null }, { is_done: null }]) expect(await isValid(UpdateTaskDto, values)).toBe(false);
   });

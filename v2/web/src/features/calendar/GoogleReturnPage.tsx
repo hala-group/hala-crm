@@ -22,7 +22,7 @@ export function GoogleReturnPage() {
     if ('error' in answer) return setResult({ isDone: false, text: answer.error });
     finishGoogleCalendar(answer.code, answer.state)
       .then(({ connection }) => setResult({
-        isDone: true, text: `تم ربط ${connection?.google_email ?? 'حسابك'}. تظهر مواعيد متابعتك خلال دقيقة في تقويم «متابعات Hala».`,
+        isDone: true, text: `تم ربط ${connection?.google_email ?? 'حسابك'}. تظهر مواعيد متابعتك خلال دقيقة في تقويم «HG SOCIAL».`,
       }))
       .catch((err) => setResult({ isDone: false, text: apiErrorMessage(err, 'لم يكتمل الربط مع جوجل. حاول مرة أخرى بعد قليل.') }));
   }, [search]);

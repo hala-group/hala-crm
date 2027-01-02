@@ -84,19 +84,41 @@ Under "توزيع الأرقام" (`/leads/distributions`) an administrator uplo
 
 ### Tasks
 
-The page "المهام" holds what an employee has to do, with a time, for a whole day or without a date. Administrators can give tasks to anyone and supervisors to their team. Only the employee and the one who gave a task see it. Whoever was given one can only mark it as done.
+The page "المهام" holds what an employee has to do, with a start and, if wanted, an end, for a whole day or without a date. Each can have one of the 11 colors of Google Calendar. Administrators can give tasks to anyone and supervisors to their team. Only the employee and the one who gave a task see it. Whoever was given one can only mark it as done.
 
 - `GET /api/tasks?view=mine|given&status=open|done`, `POST /api/tasks`, `PATCH /api/tasks/:id`, `DELETE /api/tasks/:id`.
-- For employees who connect Google, the tasks are also in the calendar "مهام Hala", described next.
+- For employees who connect Google, the tasks are also in the calendar "HG TASK", described next.
+
+### Google Drive in the file manager
+
+An administrator connects one Google account for the company in "مدير الملفات" → "Google Drive". The CRM has access to its whole Drive. The files stay at Google; the CRM keeps only a list of them. What is done in the CRM happens at Google at once, and the API reads changes made at Google every 30 seconds.
+
+- Employees see nothing until an administrator gives access to a folder, under "الصلاحيات", to an employee or a role: "عرض" opens files, "تعديل" also uploads, makes folders, renames and replaces files, "إدارة" also moves and deletes. Administrators can do everything.
+- Folders below follow, unless they have their own access, which then replaces that of the folder above. An own access without anyone hides the folder from all but administrators.
+- This access holds only inside the CRM. It does not change who can open the files at Google.
+- Deleting moves to the trash of Google Drive. A folder that holds something the employee may not see can be deleted only by an administrator.
+- Documents of Google are sent as PDF, and its spreadsheets as Excel. The Excel editor of the CRM does not open files of Drive: they are changed at Google, or by "رفع نسخة جديدة", which is refused when the file changed in the meantime.
+- Disconnecting removes the list and withdraws the access. The files stay at Google, and the access of the folders returns when the same account is connected again.
+
+Setup, once for the company, at https://console.cloud.google.com:
+
+1. Take the project of the calendar, described below, or make one for this alone, and enable "Google Drive API" in it. Hala uses the project of the calendar: a new one asked for a billing account. Both features then share the consent screen and its limit of 100 users.
+2. Under "Google Auth Platform", choose "External" for an ordinary Gmail account, and publish the app. While its status is "Testing", Google ends the connection after 7 days.
+3. Add the scope `https://www.googleapis.com/auth/drive`, besides `openid` and `email`.
+4. Make an OAuth client of the type "Web application" with the redirect URI `<address of the interface>/files/google`, such as `https://crm.halagr.com/files/google`.
+5. Give the API `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET`. The address of the interface must be in `CORS_ORIGINS`. Restart the API.
+
+Google shows a warning that the app is not verified, because the scope covers the whole Drive. The administrator who made the project can go on through "Advanced". The connection has not yet been tried with a real account.
 
 ### Follow-ups and tasks in Google Calendar
 
 Each employee connects a Google account of their own in "الملف الشخصي". The CRM makes two calendars there and compares them every 30 seconds. The API does this, so the WhatsApp engine is not needed for it.
 
-- "متابعات Hala" has the follow-ups of the employee's open leads. It works in one direction: changes made in Google do not come back.
-- "مهام Hala" has the tasks that have a date, and works in both directions. An event that the employee writes, changes or deletes in this calendar does the same to the task. When both sides changed, the later change wins. "✓" before the title means done, on both sides. Of a task that someone else gave, only "done" is taken over.
+- "HG SOCIAL" has the follow-ups of the employee's open leads. It works in one direction: changes made in Google do not come back.
+- "HG TASK" has the tasks that have a date, and works in both directions. An event that the employee writes, changes or deletes in this calendar does the same to the task. When both sides changed, the later change wins. Start, end and color are the same on both sides; a task without an end takes 30 minutes at Google. "✓" before the title means done, on both sides. Of a task that someone else gave, only "done" is taken over.
 - Not taken over: events in the other calendars of the employee, which the CRM cannot see; repeating events; the separate "Tasks" of Google.
-- Deleting the whole calendar "مهام Hala" in Google deletes no tasks; the CRM makes the calendar again.
+- The names are in `calendar-sync.service.ts` and `task-sync.service.ts`. When they change, existing calendars are renamed once, in the next round.
+- Deleting the whole calendar "HG TASK" in Google deletes no tasks; the CRM makes the calendar again.
 
 The code is in `api/src/modules/calendar`: `calendar-sync.service.ts` runs the rounds and sends the follow-ups, `task-sync.service.ts` compares the tasks.
 
@@ -138,6 +160,6 @@ The production web build calls `/api` on its own domain. Set `CORS_ORIGINS`, `TR
 - Countries, their calling codes and time zones are in `countries.ts`, once in `api` and once in `web`; a test of `web` fails when the two differ.
 - WhatsApp by QR has been tested with one real number on a local computer, not yet with several numbers together or on the server.
 - E-mail was tried with one real mailbox on 2026-12-29 (ports 993 and 465): a new message was sent, and two answers, one with a picture, were read and linked to the customer. Other mail providers have not been tried. WhatsApp labels have not been read from a real phone yet.
-- Google Calendar was tried with one real account on 2026-12-31: a task went to "مهام Hala", and an event written there on a phone became a task. Changing, finishing and deleting have only been tried with a stand-in for Google.
+- Google Calendar was tried with one real account on 2026-12-31: a task went to the calendar for tasks (then "مهام Hala"), and an event written there on a phone became a task. Changing, finishing and deleting, and renaming existing calendars, have only been tried with a stand-in for Google.
 - Work outside the CRM, such as a phone call or another program, counts as no movement, so a long one is reported as an absence. The CRM does not know about leave, so an employee on leave is reported as absent once in each shift.
 - Push notifications are off until Hala has its own Firebase project.

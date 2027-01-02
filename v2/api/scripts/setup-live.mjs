@@ -67,9 +67,13 @@ async function setup(storageUrl) {
     CORS_ORIGINS: SITE,
     APP_URL: SITE,
     TRUST_PROXY: '2',
-    ...(google.GOOGLE_CLIENT_ID && google.GOOGLE_CLIENT_SECRET
-      ? { GOOGLE_CLIENT_ID: google.GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET: google.GOOGLE_CLIENT_SECRET }
-      : {}),
+    // The calendar and Drive have an OAuth client each, and only whole pairs are of use.
+    ...Object.fromEntries(
+      ['GOOGLE', 'GOOGLE_DRIVE']
+        .map((name) => [`${name}_CLIENT_ID`, `${name}_CLIENT_SECRET`])
+        .filter((pair) => pair.every((name) => google[name]))
+        .flatMap((pair) => pair.map((name) => [name, google[name]])),
+    ),
   };
 
   mkdirSync(FOLDER, { recursive: true });

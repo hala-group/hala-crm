@@ -6,6 +6,12 @@ import { User } from '../../users/entities/user.entity';
 export const TITLE_MAX = 300;
 export const NOTES_MAX = 5000;
 
+/** The colors that Google Calendar has for events, in the order of its IDs from 1 on. */
+export const TASK_COLORS = [
+  'lavender', 'sage', 'grape', 'flamingo', 'banana', 'tangerine', 'peacock', 'graphite', 'blueberry', 'basil', 'tomato',
+] as const;
+export type TaskColor = (typeof TASK_COLORS)[number];
+
 /** Something an employee has to do. Only the employee and the one who made it may see it. */
 @Entity('tasks')
 @Index(['tenant_id', 'user_id', 'is_done'])
@@ -31,9 +37,16 @@ export class Task extends TenantBaseEntity {
   @Prop({ type: String, maxlength: NOTES_MAX, default: null })
   notes: string | null;
 
-  /** For a whole day, midnight UTC of that date. */
+  /** When it starts. For a whole day, midnight UTC of that date. */
   @Prop({ type: Date, default: null })
   due_at: Date | null;
+
+  /** Null without an end, and for a whole day. */
+  @Prop({ type: Date, default: null })
+  ends_at: Date | null;
+
+  @Prop({ type: String, default: null })
+  color: TaskColor | null;
 
   @Prop({ type: Boolean, default: false })
   is_all_day: boolean;

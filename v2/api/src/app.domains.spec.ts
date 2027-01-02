@@ -26,7 +26,7 @@ type Part = Awaited<ReturnType<typeof fillCompany>>;
 
 /** Lists of the company itself, which name its employees, their devices, accounts and settings. */
 const companyWide = [
-  '/attendance', '/calendar', '/tasks', '/team-chat', '/tenants', '/user-devices', '/users', '/files',
+  '/attendance', '/calendar', '/tasks', '/team-chat', '/tenants', '/user-devices', '/users', '/files', '/drive',
 ];
 
 describe('two domains of one company', () => {

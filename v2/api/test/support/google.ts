@@ -57,6 +57,10 @@ export async function googleServer() {
     const calendar = state.calendars.get(calendarId);
     if (!calendar || calendar.owner !== account) return [404];
     if (!path.includes('/events')) {
+      if (method === 'PATCH') {
+        Object.assign(calendar, body);
+        return [200, { id: calendarId }];
+      }
       state.calendars.delete(calendarId);
       return [204];
     }

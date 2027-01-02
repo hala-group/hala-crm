@@ -10,7 +10,7 @@ import { isGiven, Task } from './entities/task.entity';
 
 const DONE_SHOWN = 100;
 
-export interface TaskView extends Pick<Task, 'id' | 'title' | 'notes' | 'due_at' | 'is_all_day' | 'is_done' | 'done_at' | 'is_from_google' | 'user_id'> {
+export interface TaskView extends Pick<Task, 'id' | 'title' | 'notes' | 'due_at' | 'ends_at' | 'color' | 'is_all_day' | 'is_done' | 'done_at' | 'is_from_google' | 'user_id'> {
   user_name: string | null;
   /** Who gave it, when that is not the employee. */
   given_by: string | null;
@@ -42,7 +42,8 @@ export class TasksService {
     const user_id = dto.user_id ?? user.id;
     await this.assertAssignable(tenant_id, user, user_id);
     const task = await this.tasks.save(this.tasks.create({
-      tenant_id, user_id, created_by: user.id, title: dto.title, notes: dto.notes || null, ...this.due(dto.due_at, dto.is_all_day),
+      tenant_id, user_id, created_by: user.id, title: dto.title, notes: dto.notes || null, color: dto.color ?? null,
+      ...this.when(dto.due_at, dto.ends_at, dto.is_all_day),
     }));
     if (isGiven(task)) this.announce(tenant_id, user, task);
     return this.load(tenant_id, user.id, task.id);
@@ -56,8 +57,12 @@ export class TasksService {
     const changes: Partial<Task> = {};
     if (dto.title !== undefined) changes.title = dto.title;
     if (dto.notes !== undefined) changes.notes = dto.notes || null;
-    if (dto.due_at !== undefined || dto.is_all_day !== undefined)
-      Object.assign(changes, this.due(dto.due_at === undefined ? task.due_at?.toISOString() : dto.due_at, dto.is_all_day ?? task.is_all_day));
+    if (dto.color !== undefined) changes.color = dto.color;
+    if ([dto.due_at, dto.ends_at, dto.is_all_day].some((value) => value !== undefined)) {
+      const due_at = dto.due_at === undefined ? task.due_at?.toISOString() : dto.due_at;
+      const ends_at = dto.ends_at === undefined ? this.movedEnd(task, due_at) : dto.ends_at;
+      Object.assign(changes, this.when(due_at, ends_at, dto.is_all_day ?? task.is_all_day));
+    }
     const isMoved = dto.user_id !== undefined && dto.user_id !== task.user_id;
     if (isMoved) {
       await this.assertAssignable(tenant_id, user, dto.user_id!);
@@ -95,22 +100,33 @@ export class TasksService {
   }
 
   private view(task: Task, userId: string): TaskView {
-    const { id, title, notes, due_at, is_all_day, is_done, done_at, is_from_google, user_id } = task;
+    const { id, title, notes, due_at, ends_at, color, is_all_day, is_done, done_at, is_from_google, user_id } = task;
     return {
-      id, title, notes, due_at, is_all_day, is_done, done_at, is_from_google, user_id,
+      id, title, notes, due_at, ends_at: ends_at ?? null, color: color ?? null, is_all_day, is_done, done_at, is_from_google, user_id,
       user_name: task.user?.name ?? null,
       given_by: isGiven(task) ? (task.creator?.name ?? null) : null,
       can_edit: this.mayEdit(task, userId),
     };
   }
 
-  private due(value: string | null | undefined, isAllDay = false): Pick<Task, 'due_at' | 'is_all_day'> {
-    if (!value) return { due_at: null, is_all_day: false };
-    if (isAllDay) return { due_at: new Date(`${value.slice(0, 10)}T00:00:00Z`), is_all_day: true };
-    const due_at = new Date(value);
-    // Google keeps whole seconds.
-    due_at.setUTCMilliseconds(0);
-    return { due_at, is_all_day: false };
+  private when(start: string | null | undefined, end: string | null | undefined, isAllDay = false): Pick<Task, 'due_at' | 'ends_at' | 'is_all_day'> {
+    if (!start) return { due_at: null, ends_at: null, is_all_day: false };
+    if (isAllDay) return { due_at: new Date(`${start.slice(0, 10)}T00:00:00Z`), ends_at: null, is_all_day: true };
+    const time = (value: string) => {
+      const date = new Date(value);
+      // Google keeps whole seconds.
+      date.setUTCMilliseconds(0);
+      return date;
+    };
+    const [due_at, ends_at] = [time(start), end ? time(end) : null];
+    if (ends_at && ends_at <= due_at) throw new BadRequestException('وقت النهاية يجب أن يكون بعد وقت البداية');
+    return { due_at, ends_at, is_all_day: false };
+  }
+
+  /** The end that keeps the task as long as it was. */
+  private movedEnd({ due_at, ends_at }: Task, start: string | null | undefined): string | null {
+    if (!due_at || !ends_at || !start) return null;
+    return new Date(new Date(start).getTime() + ends_at.getTime() - due_at.getTime()).toISOString();
   }
 
   private async assertAssignable(tenant_id: string, user: SessionUser, userId: string): Promise<void> {

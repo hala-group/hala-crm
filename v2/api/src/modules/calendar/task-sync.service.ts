@@ -1,11 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import { GoogleError } from '../../common/google/google-client';
 import { In, InjectRepository, Not, Repository } from '../../database';
 import { isGiven, Task } from '../tasks/entities/task.entity';
 import { GoogleCalendarConnection, GoogleTaskEvent } from './entities/google-calendar.entities';
-import { GoogleCalendarClient, GoogleError, type GoogleEvent, newEventId } from './google-calendar.client';
-import { hashOf, newTaskEvent, readEvent, taskEvent } from './task-event';
+import { GoogleCalendarClient, type GoogleEvent, newEventId } from './google-calendar.client';
+import { hashOf, LENGTH_MS, newTaskEvent, readEvent, taskEvent } from './task-event';
 
-export const TASKS_CALENDAR_NAME = 'مهام Hala';
+export const TASKS_CALENDAR_NAME = 'HG TASK';
+/** Higher whenever tasks take over more of an event, to read the events once more that did not change since. */
+const READ_VERSION = 1;
 /** A whole day is over at another moment in each time zone. */
 const OVER_MS = 36 * 3_600_000;
 
@@ -48,7 +51,8 @@ export class TaskSyncService {
 
   /** Takes over what changed at Google. */
   private async receive(connection: GoogleCalendarConnection, access: string): Promise<void> {
-    const { id, tenant_id, tasks_sync_token } = connection;
+    const { id, tenant_id } = connection;
+    const tasks_sync_token = connection.tasks_read_version === READ_VERSION ? connection.tasks_sync_token : null;
     const { events, syncToken, isFull } = await this.google.changedEvents(access, connection.tasks_calendar_id!, tasks_sync_token);
     if (events.length) {
       const found = await this.links.find({ where: { tenant_id, connection_id: id, event_id: In(events.map((event) => event.id)) } });
@@ -63,7 +67,7 @@ export class TaskSyncService {
       if (lost.length) await this.links.update({ tenant_id, id: In(lost) }, { event_hash: '' });
     }
     // Only now: after a failure, the same changes come again, and applying them twice changes nothing.
-    if (syncToken !== tasks_sync_token) await this.connections.update({ id, tenant_id }, { tasks_sync_token: syncToken });
+    if (syncToken !== tasks_sync_token) await this.connections.update({ id, tenant_id }, { tasks_sync_token: syncToken, tasks_read_version: READ_VERSION });
   }
 
   private async apply({ id, tenant_id, user_id }: GoogleCalendarConnection, event: GoogleEvent, link?: GoogleTaskEvent): Promise<void> {
@@ -80,6 +84,8 @@ export class TaskSyncService {
     const { length_ms, ...content } = read;
     const event_hash = hashOf(content);
     const known = { length_ms, is_all_day: content.is_all_day };
+    // The end that the event only got because Google wants one.
+    if (task && !task.is_all_day && !task.ends_at && length_ms === LENGTH_MS) content.ends_at = null;
 
     if (!link) {
       if (event.recurrence || event.recurringEventId) return;

@@ -27,7 +27,8 @@ import { SettingsPage } from './features/settings/SettingsPage';
 import { TasksPage } from './features/tasks/TasksPage';
 import { SubscribersMapPage } from './features/subscribers-map/SubscribersMapPage';
 import { TeamChatPage } from './features/team-chat/TeamChatPage';
-import { FilesPage } from './features/files/FilesPage';
+import { DriveReturnPage } from './features/files/drive/DriveReturnPage';
+import { FilesHome } from './features/files/FilesHome';
 
 function ProtectedRoute({
   children,
@@ -260,7 +261,17 @@ export function App() {
                     element={
                       <ProtectedRoute>
                         <AppShell title="مدير الملفات">
-                          <FilesPage />
+                          <FilesHome />
+                        </AppShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/files/google"
+                    element={
+                      <ProtectedRoute allowedRoles={['admin']}>
+                        <AppShell title="Google Drive">
+                          <DriveReturnPage />
                         </AppShell>
                       </ProtectedRoute>
                     }

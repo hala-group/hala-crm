@@ -32,6 +32,8 @@ const listsWithData = [
   '/dashboard/summary',
   '/directory/search',
   '/domains',
+  '/drive/google',
+  '/drive/items',
   '/email-mailboxes',
   '/emails',
   '/emails/waiting',

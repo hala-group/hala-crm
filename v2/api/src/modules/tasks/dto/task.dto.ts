@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsISO8601, IsMongoId, IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
-import { NOTES_MAX, TITLE_MAX } from '../entities/task.entity';
+import { NOTES_MAX, TASK_COLORS, type TaskColor, TITLE_MAX } from '../entities/task.entity';
 
 const trimmed = () => Transform(({ value }) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : value));
 
@@ -24,6 +24,16 @@ export class CreateTaskDto {
   @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsISO8601({ strict: true })
   due_at?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'After `due_at`. Left out while `due_at` changes, it moves along. A whole day has none' })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsISO8601({ strict: true })
+  ends_at?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, enum: TASK_COLORS })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsIn(TASK_COLORS)
+  color?: TaskColor | null;
 
   @ApiPropertyOptional({ description: 'The task belongs to the date of `due_at` and to no time' })
   @IsOptional()

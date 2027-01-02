@@ -33,6 +33,7 @@ Redis is not used. The build context of both Dockerfiles is the v2 folder.
    | `HOSTINGER_STORAGE_API_KEY` | the `api_key` in `config.php` |
    | `CORS_ORIGINS`, `APP_URL` | `https://crm.halagr.com` |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional, for follow-ups in Google Calendar; see `../README.md` |
+   | `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` | optional, for Google Drive in the file manager; see `../README.md` |
    | `TRUST_PROXY` | `2`: Northflank and nginx. Check after the switch that sign-ins record the address of the visitor |
 
 4. **Code:** put v2 on a branch of its own. Do not push it to the branch that Northflank deploys now.

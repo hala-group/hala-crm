@@ -13,6 +13,7 @@ import { User } from '../users/entities/user.entity';
 import { CALENDAR_NAME, CalendarSyncService } from './calendar-sync.service';
 import { GoogleCalendarConnection, GoogleCalendarEvent, GoogleTaskEvent } from './entities/google-calendar.entities';
 import { GoogleCalendarService } from './google-calendar.service';
+import { hashOf } from './task-event';
 import { TASKS_CALENDAR_NAME, TaskSyncService } from './task-sync.service';
 
 const ORIGIN = 'http://localhost:4300';
@@ -186,6 +187,42 @@ describe('Google Calendar', () => {
     expect(names()).toEqual(['متابعة: one']);
   });
 
+  it('renames calendars that have an earlier name once, and keeps what is in them', async () => {
+    await lead('one');
+    await connect();
+    const calendars = [...google.state.calendars.values()];
+    const summaries = () => calendars.map(({ summary }) => summary);
+    const renames = () => google.state.requests.filter((request) => /^PATCH \/calendars\/[^/]+$/.test(request)).length;
+    expect(summaries()).toEqual(['HG SOCIAL', 'HG TASK']);
+    expect(renames()).toBe(0);
+
+    // As a connection from before the names changed.
+    calendars[0].summary = 'متابعات Hala';
+    calendars[1].summary = 'مهام Hala';
+    await as(() => db.repository(GoogleCalendarConnection).update({ tenant_id, user_id: sara.id }, { calendar_names: null }));
+    google.state.fail = { status: 500, reason: 'backendError', match: 'PATCH' };
+    await sync.sync();
+    expect((await connection())!.problem).toBe('connection');
+    await sync.sync();
+    expect(summaries()).toEqual(['HG SOCIAL', 'HG TASK']);
+    expect((await connection())!.problem).toBeNull();
+    expect(google.state.calendars.size).toBe(2);
+    expect(names()).toEqual(['متابعة: one']);
+
+    // The employee's own name stays.
+    calendars[1].summary = 'mine';
+    const before = renames();
+    await sync.sync();
+    expect(renames()).toBe(before);
+    expect(summaries()).toEqual(['HG SOCIAL', 'mine']);
+
+    // One that the employee deleted does not stop the other.
+    google.state.calendars.delete([...google.state.calendars.keys()][0]);
+    await as(() => db.repository(GoogleCalendarConnection).update({ tenant_id, user_id: sara.id }, { calendar_names: null }));
+    await sync.sync();
+    expect(calendars[1].summary).toBe('HG TASK');
+  });
+
   it('stops when the permission is gone, until the employee gives it again', async () => {
     await connect();
     google.state.revoked.add(ACCOUNT);
@@ -328,12 +365,12 @@ describe('Google Calendar', () => {
       write('one', written('one', { location: 'المكتب' }));
       await sync.sync();
       const [one] = await tasks();
-      await edit(one.id, { title: 'uno', is_done: true, due_at: new Date('2027-06-01T08:00:00Z') });
+      await edit(one.id, { title: 'uno', is_done: true, due_at: new Date('2027-06-01T08:00:00Z'), ends_at: new Date('2027-06-01T10:00:00Z') });
       await sync.sync();
       expect(google.eventNamed('✓ uno')).toMatchObject({
         id: 'one', location: 'المكتب', start: { dateTime: '2027-06-01T08:00:00.000Z' }, end: { dateTime: '2027-06-01T10:00:00.000Z' },
       });
-      await edit(one.id, { is_done: false, is_all_day: true, due_at: new Date('2027-06-02T00:00:00Z') });
+      await edit(one.id, { is_done: false, is_all_day: true, ends_at: null, due_at: new Date('2027-06-02T00:00:00Z') });
       await sync.sync();
       expect(google.eventNamed('uno')).toMatchObject({ start: { date: '2027-06-02' }, end: { date: '2027-06-03' } });
       expect(google.eventNamed('uno')!.start).not.toHaveProperty('dateTime');
@@ -349,6 +386,50 @@ describe('Google Calendar', () => {
       await sync.sync();
       await sync.sync();
       expect([events(), await titles()]).toEqual([[], []]);
+    });
+
+    it('keeps start, end and color equal on both sides', async () => {
+      const meeting = await task('meeting', { ends_at: new Date('2027-05-20T10:00:00Z'), color: 'tomato' });
+      const plain = await task('plain');
+      await connect();
+      expect(google.eventNamed('meeting')).toMatchObject({ end: { dateTime: '2027-05-20T10:00:00.000Z' }, colorId: '11' });
+      expect(google.eventNamed('plain')).not.toHaveProperty('colorId');
+      const idOf = (title: string) => google.eventNamed(title)!.id as string;
+      const find = async (title: string) => (await tasks()).find((one) => one.title === title);
+
+      write(idOf('meeting'), { end: { dateTime: '2027-05-20T14:30:00+03:00' }, colorId: '2' });
+      // The end of this one is only the one that Google needs.
+      write(idOf('plain'), { summary: 'plain 2', colorId: '7' });
+      write('one', written('one', { colorId: '5' }));
+      await sync.sync();
+      expect(await find('meeting')).toMatchObject({ due_at: new Date(time), ends_at: new Date('2027-05-20T11:30:00Z'), color: 'sage' });
+      expect(await find('plain 2')).toMatchObject({ id: plain.id, ends_at: null, color: 'peacock' });
+      expect(await find('one')).toMatchObject({ ends_at: new Date('2027-05-20T11:00:00Z'), color: 'banana' });
+
+      await edit(meeting.id, { ends_at: null, color: null });
+      await sync.sync();
+      expect(google.eventNamed('meeting')).toMatchObject({ end: { dateTime: '2027-05-20T09:30:00.000Z' }, colorId: null });
+      await sync.sync();
+      expect(await find('meeting')).toMatchObject({ ends_at: null, color: null });
+    });
+
+    it('takes over the end and color of events from before tasks had them', async () => {
+      await connect();
+      write('one', written('one', { colorId: '3' }));
+      await sync.sync();
+      const [one] = await tasks();
+      const old = { ends_at: null, color: null };
+      await edit(one.id, old);
+      const hash = hashOf({ ...one, ...old });
+      await as(() => db.repository(GoogleTaskEvent).update({ tenant_id }, { task_hash: hash, event_hash: hash }));
+      await as(() => db.repository(GoogleCalendarConnection).update({ tenant_id, user_id: sara.id }, { tasks_read_version: 0 }));
+      const before = google.state.requests.length;
+      await sync.sync();
+      expect(await tasks()).toMatchObject([{ id: one.id, ends_at: new Date('2027-05-20T11:00:00Z'), color: 'grape' }]);
+      await sync.sync();
+      const requests = google.state.requests.slice(before);
+      expect(requests.filter((request) => !request.startsWith('GET'))).toEqual([]);
+      expect(requests.at(-1)).toContain('syncToken=');
     });
 
     it('lets the later change win', async () => {
