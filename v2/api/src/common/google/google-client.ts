@@ -40,23 +40,25 @@ export abstract class GoogleClient {
   }
 
   /** The page on which the user allows the access. `prompt=consent` makes Google send a lasting token every time. */
-  consentUrl(redirect_uri: string, state: string): string {
+  consentUrl(redirect_uri: string, state: string, more: string[] = []): string {
     const query = new URLSearchParams({
       client_id: this.client.client_id, redirect_uri, state, response_type: 'code', access_type: 'offline',
-      prompt: 'consent select_account', scope: `openid email ${this.app.scope}`,
+      prompt: 'consent select_account', scope: ['openid email', this.app.scope, ...more].join(' '),
     });
     return `${this.authUrl}?${query}`;
   }
 
-  async exchange(code: string, redirect_uri: string): Promise<{ refreshToken?: string; email: string; isAllowed: boolean }> {
+  async exchange(code: string, redirect_uri: string): Promise<{ refreshToken?: string; email: string; isAllowed: boolean; scopes: string[] }> {
     const answer = await this.token({ grant_type: 'authorization_code', code, redirect_uri });
     // Google sent this itself over TLS, so the signature needs no check.
     const claims = JSON.parse(Buffer.from(String(answer.id_token ?? '').split('.')[1] ?? '', 'base64url').toString() || '{}');
+    const scopes = String(answer.scope ?? '').split(' ');
     return {
       refreshToken: answer.refresh_token,
       email: String(claims.email ?? ''),
       // On Google's page, the user can untick single permissions.
-      isAllowed: String(answer.scope ?? '').split(' ').includes(this.app.scope),
+      isAllowed: scopes.includes(this.app.scope),
+      scopes,
     };
   }
 

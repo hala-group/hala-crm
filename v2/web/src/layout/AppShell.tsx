@@ -34,6 +34,8 @@ import {
   User as UserIcon,
   Users,
   X,
+  KeyRound,
+  Megaphone,
 } from 'lucide-react';
 import { useAuth } from '../core/context/AuthContext';
 import { getConversations } from '../core/api/inbox.api';
@@ -56,6 +58,7 @@ import {
   computeTotalTeamUnread,
   TEAM_CHAT_UNREAD_EVENT,
 } from '../core/utils/team-chat';
+import { AnnouncementBanner } from '../features/announcements/AnnouncementBanner';
 import { DomainSwitcher } from '../features/domains/DomainSwitcher';
 import { Alert, Avatar, Button } from '../ui';
 import { GlobalSearch } from './components/GlobalSearch';
@@ -657,6 +660,17 @@ export function AppShell({ title: _title, children }: AppShellProps) {
             ) : null}
           </NavLink>
 
+          <NavLink
+            to="/announcements"
+            className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
+            {...navHoverProps('إعلانات الإدارة')}
+          >
+            <span className="shell-nav-icon-wrap">
+              <Megaphone size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
+            </span>
+            <span className="shell-nav-label">إعلانات الإدارة</span>
+          </NavLink>
+
           <div className="shell-nav-section">التحليلات</div>
 
           {canViewPerformance ? (
@@ -707,6 +721,17 @@ export function AppShell({ title: _title, children }: AppShellProps) {
               <FolderKanban size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
             </span>
             <span className="shell-nav-label">مدير الملفات</span>
+          </NavLink>
+
+          <NavLink
+            to="/passwords"
+            className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
+            {...navHoverProps('كلمات المرور')}
+          >
+            <span className="shell-nav-icon-wrap">
+              <KeyRound size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
+            </span>
+            <span className="shell-nav-label">كلمات المرور</span>
           </NavLink>
 
           {isAdmin ? (
@@ -978,6 +1003,7 @@ export function AppShell({ title: _title, children }: AppShellProps) {
         </header>
 
         <main className="shell-content">
+          {location.pathname !== '/announcements' && <AnnouncementBanner />}
           {hasNoDomains && (
             <div className="domain-notice">
               <Alert tone="warning">
@@ -1106,7 +1132,7 @@ export function AppShell({ title: _title, children }: AppShellProps) {
                       </div>
                     </div>
                   </div>
-                  <GoogleCalendarCard />
+                  {isAdmin && <GoogleCalendarCard />}
                 </div>
 
                 <div className="modal-footer">

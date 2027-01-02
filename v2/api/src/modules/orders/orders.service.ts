@@ -13,7 +13,7 @@ import { CustomersService } from '../customers/customers.service';
 import { Customer } from '../customers/entities/customer.entity';
 import { DomainsService } from '../domains/domains.service';
 import { Lead, LeadStage } from '../leads/entities/lead.entity';
-import { MailService } from '../mail/mail.service';
+import { InvoiceSenders, MailService } from '../mail/mail.service';
 import { Notification, NotificationCategory, NotificationStatus } from '../notifications/entities/notification.entity';
 import { InvoiceData } from '../pdf/invoice';
 import { PdfService } from '../pdf/pdf.service';
@@ -506,7 +506,7 @@ export class OrdersService {
     const paid = order.payments.filter(({ status }) => status === PaymentStatus.PAID).reduce((sum, { amount }) => sum + amount, 0);
     const { customer } = order;
     return {
-      seller: await this.tenants.seller(order.tenant_id),
+      seller: await this.tenants.seller(order.tenant_id, await this.domainsService.forInvoice(order.tenant_id, order.domain_id)),
       customer: {
         name: customer.name, phone: customer.phone, email: customer.email, address: customer.address, city: customer.city, country: customer.country,
       },
@@ -529,6 +529,12 @@ export class OrdersService {
     return this.pdf.invoice(await this.invoice(await this.findOne(tenantId, orderId, user)));
   }
 
+  async invoiceSenders(tenantId: string, orderId: string, user?: any): Promise<InvoiceSenders> {
+    const order = await this.findOne(tenantId, orderId, user);
+    const domain = await this.domainsService.forInvoice(tenantId, order.domain_id);
+    return this.mailService.senders(tenantId, domain, this.hasRole(user, UserRole.ADMIN));
+  }
+
   async sendInvoiceEmail(
     tenantId: string, orderId: string, dto: SendInvoiceEmailDto, user?: any,
   ): Promise<{ success: boolean; simulated: boolean; recipient: string; message: string }> {
@@ -537,7 +543,12 @@ export class OrdersService {
     if (!recipient?.includes('@'))
       throw new BadRequestException('لا يوجد بريد إلكتروني صالح للعميل. يرجى إدخال بريد المستلم.');
 
-    const { simulated } = await this.mailService.sendInvoice(recipient, await this.invoice(order), dto.customMessage);
+    const { mailboxes, default_id } = await this.invoiceSenders(tenantId, orderId, user);
+    const mailboxId = dto.mailbox_id ?? default_id;
+    if (mailboxId && !mailboxes.some(({ id }) => id === mailboxId)) throw new BadRequestException('صندوق البريد المحدد غير متاح لك أو متوقف');
+    const { simulated } = await this.mailService.sendInvoice(recipient, await this.invoice(order), dto.customMessage, mailboxId ? {
+      id: mailboxId, order, user_id: this.getUserId(user), key: `invoice:${dto.client_id ?? randomUUID()}`,
+    } : undefined);
     if (!simulated)
       this.record(order, user, AuditLogAction.EMAIL_SENT, `إرسال فاتورة الطلب #${order.order_number} بالبريد الإلكتروني`);
     return {
@@ -545,7 +556,7 @@ export class OrdersService {
       simulated,
       recipient,
       message: simulated
-        ? 'لم تُرسل الفاتورة: خادم البريد غير مضبوط بعد. يمكنك تنزيلها وإرسالها بنفسك.'
+        ? 'لم تُرسل الفاتورة: لا يوجد بريد محدد لإرسالها منه. اختر صندوق بريد، أو نزّلها وأرسلها بنفسك.'
         : `تم إرسال الفاتورة إلى ${recipient}`,
     };
   }

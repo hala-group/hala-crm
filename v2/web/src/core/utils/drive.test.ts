@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { downloadName, driveKind, driveStatus, granteeOf, grantFor, previewType } from './drive.ts';
+import { contactsStatus, downloadName, driveKind, driveStatus, granteeOf, grantFor, previewType } from './drive.ts';
 
 test('says how the connection is doing', () => {
   const at = '2027-01-02T10:00:00.000Z';
@@ -36,4 +36,11 @@ test('tells the kinds of files apart', () => {
 test('turns a choice into a grant and back', () => {
   for (const grant of [{ user_id: 'a1', level: 'view' as const }, { role: 'sales_rep', level: 'edit' as const }])
     assert.deepEqual(grantFor(granteeOf(grant), grant.level), grant);
+});
+
+test('says how the contacts are doing', () => {
+  assert.equal(contactsStatus(null).label, 'غير مفعّل');
+  assert.equal(contactsStatus({ problem: null, synced_at: null }).label, 'جاري الإضافة');
+  assert.equal(contactsStatus({ problem: null, synced_at: '2027-01-02T10:00:00Z' }).label, 'مفعّل');
+  assert.match(contactsStatus({ problem: 'setup', synced_at: null }).hint!, /People API/);
 });

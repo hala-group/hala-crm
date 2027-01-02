@@ -76,6 +76,21 @@ describe('Google Drive', () => {
   const upload = (name: string, content = name) => ({ originalname: name, mimetype: 'text/plain', buffer: Buffer.from(content) });
 
   describe('the connection', () => {
+    it('asks for the contacts only on request, and follows what the administrator allowed', async () => {
+      const contacts = 'https://www.googleapis.com/auth/contacts';
+      const scope = (url: string) => new URL(url).searchParams.get('scope');
+      expect(scope(connections.start(admin, ORIGIN).url)).not.toContain(contacts);
+      expect(scope(connections.start(admin, ORIGIN, true).url)).toContain(contacts);
+      await connect();
+      expect((await as(() => connections.status(tenant_id, admin))).connection!.contacts).toBeNull();
+      google.state.withContacts = true;
+      await connect();
+      expect((await as(() => connections.status(tenant_id, admin))).connection!.contacts).toEqual({ problem: null, synced_at: null });
+      expect((await as(() => connections.status(tenant_id, sara))).connection).not.toHaveProperty('contacts');
+      expect((await as(() => connections.stopContacts(tenant_id, admin))).connection!.contacts).toBeNull();
+      expect(logged).toEqual(expect.arrayContaining([expect.stringContaining('تشغيل إضافة العملاء'), expect.stringContaining('إيقاف إضافة العملاء')]));
+    });
+
     it('asks for all files, with the OAuth client of its own, and keeps the permission secret', async () => {
       const url = new URL(connections.start(admin, ORIGIN).url);
       expect(Object.fromEntries(url.searchParams)).toMatchObject({

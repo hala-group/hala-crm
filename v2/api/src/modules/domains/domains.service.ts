@@ -8,10 +8,12 @@ import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import { Conversation } from '../inbox/entities/conversation.entity';
 import { SessionService } from '../session/session.service';
 import { imageExtension } from '../../common/utils/image.util';
+import { removeLogo, storeLogo } from '../../common/utils/logo.util';
+import { EmailMailbox } from '../emails/entities/email.entities';
 import { User, UserRole } from '../users/entities/user.entity';
 import { WhatsappAccount } from '../whatsapp/entities/whatsapp-account.entity';
 import {
-  CreateDomainDto, CreateServiceDto, MemberAccessDto, UpdateDomainDto, UpdateServiceDto, UserDomainDto,
+  CreateDomainDto, CreateServiceDto, DomainInvoiceDto, MemberAccessDto, UpdateDomainDto, UpdateServiceDto, UserDomainDto,
 } from './dto/domain.dto';
 import { DomainMember } from './entities/domain-member.entity';
 import { Domain } from './entities/domain.entity';
@@ -28,6 +30,7 @@ export class DomainsService {
     @InjectRepository(WhatsappAccount) private readonly accounts: Repository<WhatsappAccount>,
     @InjectRepository(Conversation) private readonly conversations: Repository<Conversation>,
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(EmailMailbox) private readonly mailboxes: Repository<EmailMailbox>,
     private readonly sessions: SessionService,
     private readonly auditLog: AuditLogService,
   ) {}
@@ -136,6 +139,7 @@ export class DomainsService {
       throw error;
     }
     await this.deleteImage(domain);
+    await removeLogo(domain.invoice_logo_url);
     this.sessions.accessChanged(members.map(({ user_id }) => user_id));
     this.record(tenantId, actorId, AuditLogAction.DELETE, domain, `حذف المجال (${domain.name})`);
   }
@@ -155,6 +159,37 @@ export class DomainsService {
   imageFile(name: string): string {
     if (!/^[0-9a-f-]{36}\.(png|jpg|webp)$/.test(name)) throw new NotFoundException('الصورة غير موجودة');
     return `domains/${name}`;
+  }
+
+  // ---------------------------------------------------------------- Invoices
+
+  /** The domain of an order, for its invoice. */
+  async forInvoice(tenantId: string, id: string): Promise<Domain> {
+    return this.find(tenantId, id);
+  }
+
+  async setInvoice(tenantId: string, id: string, dto: DomainInvoiceDto, actorId: string): Promise<Domain> {
+    const domain = await this.find(tenantId, id);
+    const { invoice_mailbox_id } = dto;
+    const where = { id: invoice_mailbox_id ?? undefined, tenant_id: tenantId };
+    if (invoice_mailbox_id && !(await acrossDomains(() => this.mailboxes.findOne({ where }))))
+      throw new BadRequestException('صندوق البريد المحدد غير موجود');
+    const values = Object.fromEntries(Object.entries(dto).map(([key, value]) => [key, value || null]));
+    Object.assign(domain, values);
+    await this.domains.save(domain);
+    this.record(tenantId, actorId, AuditLogAction.UPDATE, domain, `تعديل بيانات فاتورة المجال (${domain.name})`, values);
+    return domain;
+  }
+
+  /** Null for the logo of the company. */
+  async setInvoiceLogo(tenantId: string, id: string, content: Buffer | null, actorId: string): Promise<Domain> {
+    const domain = await this.find(tenantId, id);
+    const old = domain.invoice_logo_url;
+    domain.invoice_logo_url = content && (await storeLogo(content));
+    await this.domains.save(domain);
+    await removeLogo(old);
+    this.record(tenantId, actorId, AuditLogAction.UPDATE, domain, `${content ? 'تغيير' : 'إزالة'} شعار فاتورة المجال (${domain.name})`);
+    return domain;
   }
 
   // ---------------------------------------------------------------- Services

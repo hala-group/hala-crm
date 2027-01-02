@@ -42,6 +42,7 @@ import {
   getPaymentBadge,
   getRenewalBadge,
 } from '../../core/utils/orders-display';
+import { ServiceInfoButton } from '../domains/ServiceInfo';
 import { openWhatsAppReminder } from '../../core/utils/renewal-reminder';
 import {
   ActionMenu,
@@ -393,7 +394,7 @@ export function OrderDetailPage() {
                 <li key={item.id}>
                   <div>
                     <div className="order-service-name" dir="auto">
-                      {item.name}
+                      {item.name} <ServiceInfoButton serviceId={item.serviceId} />
                     </div>
                     <div className="order-service-meta">
                       {item.recurring

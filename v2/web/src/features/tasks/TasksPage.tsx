@@ -163,7 +163,7 @@ export function TasksPage() {
           </PageModule>
         ))
       )}
-      <GoogleCalendarCard />
+      {isAdminRole(user?.role) && <GoogleCalendarCard />}
 
       {(adding || edited) && (
         <TaskModal

@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '../../database';
 import { AuditLogModule } from '../audit-log/audit-log.module';
+import { EmailMailbox } from '../emails/entities/email.entities';
 import { Conversation } from '../inbox/entities/conversation.entity';
 import { User } from '../users/entities/user.entity';
 import { WhatsappAccount } from '../whatsapp/entities/whatsapp-account.entity';
@@ -13,7 +14,7 @@ import { Service } from './entities/service.entity';
 @Global()
 @Module({
   imports: [
-    DatabaseModule.forFeature([Domain, Service, DomainMember, WhatsappAccount, Conversation, User]),
+    DatabaseModule.forFeature([Domain, Service, DomainMember, WhatsappAccount, Conversation, User, EmailMailbox]),
     AuditLogModule,
   ],
   controllers: [DomainsController],

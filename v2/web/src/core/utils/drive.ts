@@ -18,6 +18,15 @@ export function driveStatus({ problem, is_listed, synced_at }: Connection): { la
   return { label: 'متصل', tone: 'positive' };
 }
 
+/** How the customers in the contacts of the account are doing. */
+export function contactsStatus(contacts: Connection['contacts']): { label: string; tone: Tone; hint?: string } {
+  if (!contacts) return { label: 'غير مفعّل', tone: 'neutral' };
+  if (contacts.problem === 'access') return { label: 'يحتاج تجديد', tone: 'critical', hint: 'لم يعد لدى النظام إذن على جهات الاتصال. اضغط «تجديد الإذن».' };
+  if (contacts.problem === 'setup') return { label: 'يحتاج مراجعة', tone: 'critical', hint: 'رفض Google الطلب. تأكد من تفعيل People API في مشروع Google الخاص بـ Drive.' };
+  if (contacts.problem) return { label: 'في انتظار Google', tone: 'warning', hint: 'لم يكتمل آخر تحديث. ستتكرر المحاولة تلقائياً.' };
+  return contacts.synced_at ? { label: 'مفعّل', tone: 'positive' } : { label: 'جاري الإضافة', tone: 'warning' };
+}
+
 /** Only these are shown inside the page. Others could bring code with them, or cannot be shown. */
 const SHOWN = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 

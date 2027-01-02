@@ -31,6 +31,7 @@ import { InboxModule } from './modules/inbox/inbox.module';
 import { WhatsappModule } from './modules/whatsapp/whatsapp.module';
 import { FilesModule } from './modules/files/files.module';
 import { DriveModule } from './modules/drive/drive.module';
+import { GoogleContactsModule } from './modules/google-contacts/google-contacts.module';
 import { TeamChatModule } from './modules/team-chat/team-chat.module';
 import { MailModule } from './modules/mail/mail.module';
 import { UserDevicesModule } from './modules/user-devices/user-devices.module';
@@ -39,6 +40,8 @@ import { DirectoryModule } from './modules/directory/directory.module';
 import { EmailsModule } from './modules/emails/emails.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { CalendarModule } from './modules/calendar/calendar.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { PasswordsModule } from './modules/passwords/passwords.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 
 @Module({
@@ -71,6 +74,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
     WhatsappModule,
     FilesModule,
     DriveModule,
+    GoogleContactsModule,
     TeamChatModule,
     MailModule,
     UserDevicesModule,
@@ -79,6 +83,8 @@ import { TasksModule } from './modules/tasks/tasks.module';
     EmailsModule,
     CalendarModule,
     TasksModule,
+    AnnouncementsModule,
+    PasswordsModule,
     GeoModule,
   ],
   controllers: [AppController],

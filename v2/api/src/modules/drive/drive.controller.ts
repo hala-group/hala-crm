@@ -39,7 +39,7 @@ export class DriveController {
   @ApiOperation({ summary: 'Admin: the address of the Google page on which the access is allowed' })
   @ApiResponse({ status: 503, description: 'The server is not set up for Google Drive' })
   start(@Body() dto: StartDriveDto, @CurrentUser() user: SessionUser) {
-    return this.connection.start(user, dto.origin);
+    return this.connection.start(user, dto.origin, dto.contacts);
   }
 
   @Post('google/finish')
@@ -56,6 +56,13 @@ export class DriveController {
   @ApiOperation({ summary: 'Admin: disconnect the Google account. The files stay there' })
   disconnect(@TenantId() tenantId: string, @CurrentUser() user: SessionUser) {
     return this.connection.disconnect(tenantId, user);
+  }
+
+  @Delete('google/contacts')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Admin: stop putting customers into the contacts of the account. Those already there stay' })
+  stopContacts(@TenantId() tenantId: string, @CurrentUser() user: SessionUser) {
+    return this.connection.stopContacts(tenantId, user);
   }
 
   @Get('items')

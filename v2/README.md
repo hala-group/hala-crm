@@ -58,7 +58,20 @@ Administrators add mailboxes under Settings → Integrations, each to one domain
 - Users can also write first: text without files, to one customer at a time, from a mailbox in a domain of that customer. A new address is saved with the customer.
 - A message that cannot be handed over is tried again for an hour, then marked as failed. When nobody knows whether it arrived, it is marked as uncertain and not sent again.
 - Messages over 40 MB are announced without their content. HTML is shown as plain text; the original can be downloaded.
-- This is separate from `SMTP_*` in `api/.env`, which sends invoices.
+- Invoices leave from one of these mailboxes too, or from `SMTP_*` in `api/.env`. See below.
+
+### Invoices of a domain
+
+Under settings → المجالات → "الفاتورة", a domain can have its own company name, tax number, address, logo and footer on invoices. What is left empty comes from the company settings. It also has a usual mailbox.
+
+- Whoever sends an invoice by e-mail chooses the sender among the mailboxes that they may use. The API sends it at once and stores it with the customer's e-mail.
+- **New orders are mailed by themselves once their domain has a usual mailbox**, or when `SMTP_*` is set.
+
+## For the employees
+
+- "إعلانات الإدارة": an administrator writes to everyone, to roles, domains or persons. The announcement stays at the top of the page until the employee presses "قرأته", and the administrator sees who has.
+- "كلمات المرور": an administrator stores passwords and chooses who may see each. They are encrypted with `WHATSAPP_ENCRYPTION_KEY`, shown only on request, and every look is logged. Someone who loses the access may still know the password, so the page tells the administrator who has seen it.
+- Working hours: an employee can have days and hours of their own (settings → the team). Without them, those of the company count. Attendance, lateness and absence follow them.
 
 ## Directories
 
@@ -68,6 +81,7 @@ Administrators add mailboxes under Settings → Integrations, each to one domain
 
 - "تسجيل نتيجة التواصل" on a lead stores how the contact went, its outcome, a note, the services and the next follow-up in one step (`POST /api/leads/:id/contacts`). The history keeps the services by the names they had then.
 - The menu of a WhatsApp conversation makes a lead in the domain of the conversation, or links the open lead that the customer already has there.
+- A service can have an explanation and a link (settings → المجالات). The ⓘ button next to a service opens them wherever it is chosen or shown, and the same button in a WhatsApp conversation puts them into the message.
 - The Excel template has the columns "المجال" and "الخدمات"; its second sheet lists the names that are accepted. Files made with the old template still work.
 - A service that leads use cannot be deleted, only stopped.
 
@@ -87,7 +101,7 @@ Under "توزيع الأرقام" (`/leads/distributions`) an administrator uplo
 The page "المهام" holds what an employee has to do, with a start and, if wanted, an end, for a whole day or without a date. Each can have one of the 11 colors of Google Calendar. Administrators can give tasks to anyone and supervisors to their team. Only the employee and the one who gave a task see it. Whoever was given one can only mark it as done.
 
 - `GET /api/tasks?view=mine|given&status=open|done`, `POST /api/tasks`, `PATCH /api/tasks/:id`, `DELETE /api/tasks/:id`.
-- For employees who connect Google, the tasks are also in the calendar "HG TASK", described next.
+- For administrators who connect Google, the tasks are also in the calendar "HG TASK", described next.
 
 ### Google Drive in the file manager
 
@@ -102,17 +116,27 @@ An administrator connects one Google account for the company in "مدير الم
 
 Setup, once for the company, at https://console.cloud.google.com:
 
-1. Take the project of the calendar, described below, or make one for this alone, and enable "Google Drive API" in it. Hala uses the project of the calendar: a new one asked for a billing account. Both features then share the consent screen and its limit of 100 users.
+1. Take the project of the calendar, described below, or make one for this alone, and enable "Google Drive API" in it. Hala uses the project of the calendar: a new one asked for a billing account. Both features then share the consent screen and its limit of 100 users. For the contacts, also enable "People API".
 2. Under "Google Auth Platform", choose "External" for an ordinary Gmail account, and publish the app. While its status is "Testing", Google ends the connection after 7 days.
-3. Add the scope `https://www.googleapis.com/auth/drive`, besides `openid` and `email`.
+3. Add the scope `https://www.googleapis.com/auth/drive`, besides `openid` and `email`, and `https://www.googleapis.com/auth/contacts` for the contacts.
 4. Make an OAuth client of the type "Web application" with the redirect URI `<address of the interface>/files/google`, such as `https://crm.halagr.com/files/google`.
 5. Give the API `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET`. The address of the interface must be in `CORS_ORIGINS`. Restart the API.
 
 Google shows a warning that the app is not verified, because the scope covers the whole Drive. The administrator who made the project can go on through "Advanced". The connection has not yet been tried with a real account.
 
+### Customers in Google Contacts
+
+An administrator turns this on in the same card. Google then asks for one more permission, and the API puts all customers into the contacts of that account every minute: name, phone, e-mail, and a label for each of their domains.
+
+- It works in one direction. What someone changes at Google stays, until the same value changes in the CRM.
+- A contact that already has the phone number is not added twice: it gets the label and a missing e-mail, and keeps its name.
+- A contact deleted at Google does not come back. Deleting a customer deletes the contact that the CRM made.
+- Turning it off or disconnecting leaves the contacts there. Connecting again recognizes them.
+- It has only been tried with a stand-in for Google.
+
 ### Follow-ups and tasks in Google Calendar
 
-Each employee connects a Google account of their own in "الملف الشخصي". The CRM makes two calendars there and compares them every 30 seconds. The API does this, so the WhatsApp engine is not needed for it.
+Only administrators connect their Google account, in "الملف الشخصي" or "المهام". When someone is no longer an administrator, the API deletes the two calendars from that account and withdraws the access; tasks and follow-ups stay in the CRM. The CRM makes two calendars there and compares them every 30 seconds. The API does this, so the WhatsApp engine is not needed for it.
 
 - "HG SOCIAL" has the follow-ups of the employee's open leads. It works in one direction: changes made in Google do not come back.
 - "HG TASK" has the tasks that have a date, and works in both directions. An event that the employee writes, changes or deletes in this calendar does the same to the task. When both sides changed, the later change wins. Start, end and color are the same on both sides; a task without an end takes 30 minutes at Google. "✓" before the title means done, on both sides. Of a task that someone else gave, only "done" is taken over.

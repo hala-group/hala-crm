@@ -4,12 +4,11 @@ import { openTestDatabase, type TestDatabase } from '../../../test/support/datab
 import { googleServer } from '../../../test/support/google';
 import { runAsSystem, runAsTenant } from '../../database';
 import type { AuditLogService } from '../audit-log/audit-log.service';
-import { DomainMember } from '../domains/entities/domain-member.entity';
 import { Lead, LeadStage } from '../leads/entities/lead.entity';
 import type { SessionUser } from '../session/session.service';
 import { Task } from '../tasks/entities/task.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
-import { User } from '../users/entities/user.entity';
+import { User, UserRole } from '../users/entities/user.entity';
 import { CALENDAR_NAME, CalendarSyncService } from './calendar-sync.service';
 import { GoogleCalendarConnection, GoogleCalendarEvent, GoogleTaskEvent } from './entities/google-calendar.entities';
 import { GoogleCalendarService } from './google-calendar.service';
@@ -42,7 +41,7 @@ describe('Google Calendar', () => {
     logged = [];
     ({ service, sync } = program());
     tenant_id = (await db.tenant({ timezone: 'Europe/Istanbul' })).id;
-    sara = await db.user(tenant_id);
+    sara = await db.user(tenant_id, { role: UserRole.ADMIN });
   });
   afterEach(async () => {
     await google.close();
@@ -102,10 +101,10 @@ describe('Google Calendar', () => {
     await lead('without', { follow_up_at: null });
     await lead('of a colleague', { assigned_to: (await db.user(tenant_id)).id });
     const other = await db.domain(tenant_id);
-    await db.lead(tenant_id, (await db.customer(tenant_id, { name: 'hidden domain' })).id, { domain_id: other.id, assigned_to: sara.id, follow_up_at: at(5) });
+    await db.lead(tenant_id, (await db.customer(tenant_id, { name: 'other domain' })).id, { domain_id: other.id, assigned_to: sara.id, follow_up_at: at(5) });
 
     expect(await connect()).toEqual({ is_available: true, connection: { google_email: ACCOUNT, problem: null, synced_at: null } });
-    expect(names()).toEqual(['متابعة: عميل ينتهي رقمه بـ 2233', 'متابعة: لينا <b>']);
+    expect(names().toSorted()).toEqual(['متابعة: other domain', 'متابعة: لينا <b>', 'متابعة: عميل ينتهي رقمه بـ 2233'].toSorted());
     expect(events()).toContain(`متابعة: لينا <b> @ ${time.toISOString()}`);
     const [calendar] = [...google.state.calendars.values()];
     expect(calendar).toMatchObject({ summary: CALENDAR_NAME, timeZone: 'Europe/Istanbul' });
@@ -130,7 +129,7 @@ describe('Google Calendar', () => {
     expect(google.state.requests.slice(before)).toEqual([expect.stringMatching(/^GET .*syncToken=/)]);
 
     const time = at(30);
-    const omar = await db.user(tenant_id);
+    const omar = await db.user(tenant_id, { role: UserRole.ADMIN });
     await change(moved.id, { follow_up_at: time });
     await change(done.id, { follow_up_at: null });
     await change(given.id, { assigned_to: omar.id });
@@ -146,9 +145,20 @@ describe('Google Calendar', () => {
     await change(done.id, { follow_up_at: at(3) });
     await sync.sync();
     expect(names()).toEqual(['متابعة: done', 'متابعة: moved']);
-    await as(() => db.repository(DomainMember).delete({ tenant_id, user_id: sara.id }));
+  });
+
+  it('ends the connection of someone who is not an administrator, as soon as Google answers', async () => {
+    const { id } = await lead('one');
+    await connect();
+    await as(() => db.repository(User).update({ id: sara.id, tenant_id }, { role: UserRole.SALES_REP }));
+    google.state.fail = { status: 503, reason: 'backendError' };
     await sync.sync();
-    expect(names()).toEqual([]);
+    expect(await connection()).toMatchObject({ problem: 'connection' });
+    await sync.sync();
+    expect(await connection()).toBeNull();
+    expect(google.state.calendars.size).toBe(0);
+    expect(google.state.revoked.size).toBe(1);
+    expect(await as(() => db.repository(Lead).count({ where: { id, tenant_id } }))).toBe(1);
   });
 
   it('makes no event twice, and goes on after Google did not answer', async () => {
@@ -240,7 +250,7 @@ describe('Google Calendar', () => {
 
   it('stores nothing from a wrong or foreign return', async () => {
     const finish = (user: User, code: string, state: string) => as(() => service.finish(tenant_id, session(user), code, state));
-    const omar = await db.user(tenant_id);
+    const omar = await db.user(tenant_id, { role: UserRole.ADMIN });
     await expect(finish(omar, ACCOUNT, stateFor(sara))).rejects.toThrow('مستخدم آخر');
     await expect(finish(sara, ACCOUNT, 'made up')).rejects.toThrow('غير صالح');
     const old = stateFor(sara);
@@ -281,7 +291,7 @@ describe('Google Calendar', () => {
   });
 
   it('removes the calendar of stopped and deleted employees, but not the permission that a colleague shares', async () => {
-    const omar = await db.user(tenant_id);
+    const omar = await db.user(tenant_id, { role: UserRole.ADMIN });
     await lead('one');
     await connect();
     await connect(omar);
@@ -448,7 +458,7 @@ describe('Google Calendar', () => {
     });
 
     it('takes only "done" for a task that someone else gave', async () => {
-      const boss = await db.user(tenant_id);
+      const boss = await db.user(tenant_id, { role: UserRole.ADMIN });
       const given = await task('given', { created_by: boss.id });
       await connect();
       const { id } = google.eventNamed('given')! as unknown as { id: string };

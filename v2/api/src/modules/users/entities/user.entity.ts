@@ -1,4 +1,5 @@
 import { Prop } from '@nestjs/mongoose';
+import { SchemaTypes } from 'mongoose';
 import { BelongsTo, Entity, Hidden, Index, RefId } from '../../../database/entity';
 import { Tenant } from '../../tenants/entities/tenant.entity';
 
@@ -10,6 +11,13 @@ export enum UserRole {
   SALES_SUPERVISOR = 'sales_supervisor',
   SALES_REP = 'sales_rep',
   TECH_SUPPORT = 'tech_support',
+}
+
+/** Times are HH:mm in the timezone of the company's shifts; an end before the start is on the next day. */
+export interface WorkingHours {
+  work_days: string[];
+  start_time: string;
+  end_time: string;
 }
 
 @Entity('users')
@@ -52,6 +60,10 @@ export class User {
 
   @Prop({ type: Boolean, default: false })
   is_test_account: boolean;
+
+  /** Null while those of the company apply. */
+  @Prop({ type: SchemaTypes.Mixed, default: null })
+  working_hours: WorkingHours | null;
 
   /** When the CRM was last open on a device of this user. */
   @Prop({ type: Date, default: null })

@@ -8,6 +8,7 @@ import { DomainsService } from '../../src/modules/domains/domains.service';
 import { DomainMember } from '../../src/modules/domains/entities/domain-member.entity';
 import { Domain } from '../../src/modules/domains/entities/domain.entity';
 import { Service } from '../../src/modules/domains/entities/service.entity';
+import { EmailMailbox } from '../../src/modules/emails/entities/email.entities';
 import { Conversation } from '../../src/modules/inbox/entities/conversation.entity';
 import { SessionService } from '../../src/modules/session/session.service';
 import { WhatsappAccount } from '../../src/modules/whatsapp/entities/whatsapp-account.entity';
@@ -137,6 +138,7 @@ export async function openTestDatabase() {
       database.repository(WhatsappAccount),
       database.repository(Conversation),
       database.repository(User),
+      database.repository(EmailMailbox),
       { accessChanged: () => undefined } as unknown as SessionService,
       { log: async () => null } as unknown as AuditLogService,
     ),

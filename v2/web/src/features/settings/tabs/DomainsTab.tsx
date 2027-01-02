@@ -27,6 +27,7 @@ import { Alert, Badge, Button, PageModule, SearchField, Select } from '../../../
 import { AccountAccess } from '../../domains/AccountAccess';
 import { DomainImage } from '../../domains/DomainImage';
 import { ConfirmActionModal } from '../modals/ConfirmActionModal';
+import { DomainInvoiceModal } from '../modals/DomainInvoiceModal';
 import { DomainFormModal, ServiceFormModal } from '../modals/DomainModals';
 import { ROLE_LABELS } from '../settings.constants';
 
@@ -66,6 +67,7 @@ export function DomainsTab({
   const [error, setError] = useState<string | null>(null);
   const [domainDraft, setDomainDraft] = useState<{ id: string | null; name: string } | null>(null);
   const [serviceForm, setServiceForm] = useState<{ service: DomainService | null } | null>(null);
+  const [isInvoiceOpen, setIsInvoiceOpen] = useState(false);
   const [serviceQuery, setServiceQuery] = useState('');
   const [newMemberId, setNewMemberId] = useState('');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -323,6 +325,9 @@ export function DomainsTab({
                 <Button variant="secondary" size="sm" onClick={() => editDomain(details)}>
                   تعديل الاسم والصورة
                 </Button>
+                <Button variant="secondary" size="sm" onClick={() => setIsInvoiceOpen(true)}>
+                  الفاتورة
+                </Button>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void toggleDomain(details)}>
                   {details.is_active ? 'إيقاف' : 'تفعيل'}
                 </Button>
@@ -364,7 +369,8 @@ export function DomainsTab({
                     {service.name} {!service.is_active && <Badge tone="neutral">متوقفة</Badge>}
                   </span>
                   <span className="domain-muted">{describeService(service)}</span>
-                  {service.description && <span className="domain-muted">{service.description}</span>}
+                  {service.description && <span className="domain-muted service-info-preview" dir="auto">{service.description}</span>}
+                  {service.link && <a className="domain-muted" href={service.link} target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{service.link}</bdi></a>}
                 </div>
                 <div className="domain-row-actions">
                   <Button
@@ -514,6 +520,11 @@ export function DomainsTab({
         }}
         onSave={(name, image) => void saveDomain(name, image)}
       />
+
+      {isInvoiceOpen && details && (
+        <DomainInvoiceModal domain={details} onClose={() => setIsInvoiceOpen(false)}
+          onSaved={() => { setIsInvoiceOpen(false); refresh('تم حفظ بيانات الفاتورة'); }} />
+      )}
 
       <ConfirmActionModal
         open={Boolean(confirmation)}

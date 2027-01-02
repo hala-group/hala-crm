@@ -15,7 +15,7 @@ import type { SessionUser } from '../session/session.service';
 import { UserRole } from '../users/entities/user.entity';
 import { DomainsService } from './domains.service';
 import {
-  CreateDomainDto, CreateServiceDto, MemberAccessDto, SetUserDomainsDto, UpdateDomainDto, UpdateServiceDto,
+  CreateDomainDto, CreateServiceDto, DomainInvoiceDto, MemberAccessDto, SetUserDomainsDto, UpdateDomainDto, UpdateServiceDto,
 } from './dto/domain.dto';
 
 @ApiTags('Domains')
@@ -104,6 +104,40 @@ export class DomainsController {
   ) {
     if (!file?.buffer) throw new BadRequestException('لم يتم استلام الصورة');
     return this.domains.setImage(tenantId, id, file.buffer);
+  }
+
+  @Put(':id/invoice')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'بيانات فاتورة المجال وصندوق البريد الذي تخرج منه (للأدمن)' })
+  setInvoice(
+    @TenantId() tenantId: string,
+    @CurrentUser() user: SessionUser,
+    @Param('id', IsObjectIdPipe) id: string,
+    @Body() dto: DomainInvoiceDto,
+  ) {
+    return this.domains.setInvoice(tenantId, id, dto, user.id);
+  }
+
+  @Post(':id/invoice-logo')
+  @Roles(UserRole.ADMIN)
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'رفع شعار فاتورة المجال (للأدمن)' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2 * 1024 * 1024 } }))
+  async setInvoiceLogo(
+    @TenantId() tenantId: string,
+    @CurrentUser() user: SessionUser,
+    @Param('id', IsObjectIdPipe) id: string,
+    @UploadedFile() file?: { buffer: Buffer },
+  ) {
+    if (!file?.buffer) throw new BadRequestException('لم يتم استلام الشعار');
+    return this.domains.setInvoiceLogo(tenantId, id, file.buffer, user.id);
+  }
+
+  @Delete(':id/invoice-logo')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'الرجوع إلى شعار الشركة في فاتورة المجال (للأدمن)' })
+  removeInvoiceLogo(@TenantId() tenantId: string, @CurrentUser() user: SessionUser, @Param('id', IsObjectIdPipe) id: string) {
+    return this.domains.setInvoiceLogo(tenantId, id, null, user.id);
   }
 
   @Post(':id/services')

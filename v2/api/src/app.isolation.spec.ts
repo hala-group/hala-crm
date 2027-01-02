@@ -22,6 +22,8 @@ const recordOf = (path: string, parameter: string): string => {
 
 /** Lists and reports in which a filled company finds its own data. */
 const listsWithData = [
+  '/announcements',
+  '/announcements/current',
   '/attendance/report',
   '/audit-logs/export',
   '/audit-logs/search',
@@ -49,6 +51,7 @@ const listsWithData = [
   '/notifications/my-notifications',
   '/orders',
   '/orders/search',
+  '/passwords',
   '/payments/search',
   '/performance/kpis',
   '/performance/leaderboard',

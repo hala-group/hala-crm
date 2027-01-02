@@ -4,6 +4,7 @@ import { useDomains } from '../../../core/context/DomainContext';
 import { matchesSearch, SEARCH_FROM } from '../../../core/utils/format';
 import { selectableServices } from '../../../core/utils/leads';
 import { SearchField } from '../../../ui';
+import { ServiceInfoButton } from '../../domains/ServiceInfo';
 
 export interface ServicePickerProps {
   domainId: string;
@@ -40,18 +41,20 @@ export function ServicePicker({ domainId, value, onChange, currentIds = [], hint
             {shown.map(({ id, name, is_active }) => {
               const checked = value.includes(id);
               return (
-                <button
-                  key={id}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={checked}
-                  className={`choice-chip ${checked ? 'is-chosen' : ''}`}
-                  onClick={() => onChange(checked ? value.filter((item) => item !== id) : [...value, id])}
-                >
-                  {checked && <Check size={13} strokeWidth={2.5} aria-hidden="true" />}
-                  <span dir="auto">{name}</span>
-                  {!is_active && <span className="field-hint">(متوقفة)</span>}
-                </button>
+                <span key={id} className="service-choice">
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    className={`choice-chip ${checked ? 'is-chosen' : ''}`}
+                    onClick={() => onChange(checked ? value.filter((item) => item !== id) : [...value, id])}
+                  >
+                    {checked && <Check size={13} strokeWidth={2.5} aria-hidden="true" />}
+                    <span dir="auto">{name}</span>
+                    {!is_active && <span className="field-hint">(متوقفة)</span>}
+                  </button>
+                  <ServiceInfoButton serviceId={id} />
+                </span>
               );
             })}
           </div>

@@ -8,6 +8,7 @@ import { RealtimeProvider } from './core/context/RealtimeContext';
 import { getDefaultHomeRoute, hasAnyRole } from './core/utils/permissions';
 import { AppShell } from './layout/AppShell';
 import { CallingTimeModal } from './layout/components/CallingTimeModal';
+import { AnnouncementsPage } from './features/announcements/AnnouncementsPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { GoogleReturnPage } from './features/calendar/GoogleReturnPage';
 import { DashboardPage } from './features/dashboard/DashboardPage';
@@ -21,6 +22,7 @@ import { NotificationsPage } from './features/notifications/NotificationsPage';
 import { OrderDetailPage } from './features/orders/OrderDetailPage';
 import { OrdersPage } from './features/orders/OrdersPage';
 import { OrderWizardPage } from './features/orders/OrderWizardPage';
+import { PasswordsPage } from './features/passwords/PasswordsPage';
 import { PerformancePage } from './features/performance/PerformancePage';
 import { ServiceReportsPage } from './features/service-reports/ServiceReportsPage';
 import { SettingsPage } from './features/settings/SettingsPage';
@@ -111,7 +113,7 @@ export function App() {
                   <Route
                     path="/calendar/google"
                     element={
-                      <ProtectedRoute allowedRoles={['admin', 'sales_supervisor', 'supervisor', 'sales_rep']}>
+                      <ProtectedRoute allowedRoles={['admin']}>
                         <AppShell title="تقويم جوجل">
                           <GoogleReturnPage />
                         </AppShell>
@@ -272,6 +274,26 @@ export function App() {
                       <ProtectedRoute allowedRoles={['admin']}>
                         <AppShell title="Google Drive">
                           <DriveReturnPage />
+                        </AppShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/announcements"
+                    element={
+                      <ProtectedRoute>
+                        <AppShell title="إعلانات الإدارة">
+                          <AnnouncementsPage />
+                        </AppShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/passwords"
+                    element={
+                      <ProtectedRoute>
+                        <AppShell title="كلمات المرور">
+                          <PasswordsPage />
                         </AppShell>
                       </ProtectedRoute>
                     }

@@ -176,6 +176,12 @@ export class OrdersController {
     return this.ordersService.removeExtraItem(tenantId, id, itemId, user);
   }
 
+  @Get(':id/invoice-senders')
+  @ApiOperation({ summary: 'Mailboxes that the invoice of this order can leave from' })
+  invoiceSenders(@TenantId() tenantId: string, @Param('id') id: string, @CurrentUser() user: any) {
+    return this.ordersService.invoiceSenders(tenantId, id, user);
+  }
+
   @Post(':id/send-invoice-email')
   @ApiOperation({ summary: 'Send the invoice to the customer via email' })
   @ApiResponse({ status: 200, description: 'Invoice email sent successfully' })

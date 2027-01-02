@@ -9,7 +9,7 @@ import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import { DomainsService } from '../domains/domains.service';
 import { Lead, LeadStage } from '../leads/entities/lead.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
-import { User } from '../users/entities/user.entity';
+import { User, UserRole } from '../users/entities/user.entity';
 import { GoogleCalendarConnection, GoogleCalendarEvent } from './entities/google-calendar.entities';
 import { followUpEvent } from './follow-up-event';
 import { type CalendarEvent, GoogleCalendarClient, newEventId } from './google-calendar.client';
@@ -69,7 +69,8 @@ export class CalendarSyncService implements OnModuleInit, OnModuleDestroy {
     const { tenant_id, user_id } = connection;
     await runAsTenant(tenant_id, async () => {
       try {
-        if (!(await this.users.count({ where: { id: user_id, tenant_id, is_active: true } }))) return await this.removeStopped(connection);
+        const isAdmin = await this.users.count({ where: { id: user_id, tenant_id, is_active: true, role: UserRole.ADMIN } });
+        if (!isAdmin) return await this.removeStopped(connection);
         // Only the employee can give the permission again.
         if (connection.problem !== 'access')
           await this.bringUpToDate(connection).catch((error) => {
@@ -247,8 +248,8 @@ export class CalendarSyncService implements OnModuleInit, OnModuleDestroy {
     void this.auditLog.log(tenant_id, {
       module: 'calendar', action: AuditLogAction.DELETE, entity_type: 'google_calendar', entity_id: id, entity_name: google_email,
       description: isRemoved
-        ? `حذف تقاويم النظام من حساب جوجل (${google_email}) لأن الموظف لم يعد نشطاً`
-        : `فصل حساب جوجل (${google_email}) لأن الموظف لم يعد نشطاً، وتعذر حذف التقاويم من الحساب`,
+        ? `حذف تقاويم النظام من حساب جوجل (${google_email}) لأن صاحبه ليس مديراً نشطاً`
+        : `فصل حساب جوجل (${google_email}) لأن صاحبه ليس مديراً نشطاً، وتعذر حذف التقاويم من الحساب`,
     });
   }
 

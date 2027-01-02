@@ -6,7 +6,11 @@ export type DriveLevel = 'view' | 'edit' | 'manage';
 export interface DriveStatus {
   /** Whether the server is set up for Google Drive. */
   is_available: boolean;
-  connection: { google_email?: string; problem: DriveProblem | null; is_listed: boolean; synced_at: string | null } | null;
+  connection: {
+    google_email?: string; problem: DriveProblem | null; is_listed: boolean; synced_at: string | null;
+    /** Only for administrators. Null while customers are not put into the contacts of the account. */
+    contacts?: { problem: DriveProblem | null; synced_at: string | null } | null;
+  } | null;
 }
 
 export interface DriveItem {
@@ -53,7 +57,10 @@ const send = <T>(path: string, method: string, body?: object) =>
 
 export const getDriveStatus = () => send<DriveStatus>('/google', 'GET');
 /** The address of the Google page on which the administrator allows the access. */
-export const startDrive = () => send<{ url: string }>('/google/start', 'POST', { origin: window.location.origin });
+export const startDrive = (contacts: boolean) =>
+  send<{ url: string }>('/google/start', 'POST', { origin: window.location.origin, contacts });
+/** The contacts that are already at Google stay there. */
+export const stopDriveContacts = () => send<DriveStatus>('/google/contacts', 'DELETE');
 export const finishDrive = (code: string, state: string) => send<DriveStatus>('/google/finish', 'POST', { code, state });
 export const disconnectDrive = () => send<{ is_revoked: boolean }>('/google', 'DELETE');
 

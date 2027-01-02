@@ -37,6 +37,7 @@ import {
   TextField,
 } from '../../../ui';
 import { CustomerEmailsModal } from '../../emails/CustomerEmailsModal';
+import { ServiceInfoButton } from '../../domains/ServiceInfo';
 
 type DetailTab = 'info' | 'reminder';
 
@@ -346,6 +347,7 @@ export function LeadDetailModal({
                         title={SERVICE_STATUS[service.status].label}
                       >
                         <span dir="auto">{service.name}</span>
+                        <ServiceInfoButton serviceId={service.id} />
                         {service.status === 'ordered' ? (
                           <Check size={11} strokeWidth={2.5} aria-label="تم طلبها" />
                         ) : (

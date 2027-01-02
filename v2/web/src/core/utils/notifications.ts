@@ -262,6 +262,7 @@ export function resolveNotificationTargetUrl(
 
   if (refType === 'lead_batch') return '/leads';
   if (refType === 'task') return '/tasks';
+  if (refType === 'announcement') return '/announcements';
   if (refType === 'absence') return '/settings?tab=team';
   if (refType === 'device_request') return '/settings?tab=devices';
   if (refType === 'user_device') return '/notifications';
@@ -315,7 +316,8 @@ export function mapRawNotification(
     ? `${typeVerb} ${clientName}`
     : fixArabicDurationPhrasing(titleNoEmoji).replace(/^العميل\s+/, '').slice(0, 44) || 'تنبيه جديد';
 
-  const statusBadgeText = extractStatusSummary(`${titleNoEmoji} ${descNoEmoji}`, category);
+  // The words of an announcement say nothing about the state of a record.
+  const statusBadgeText = raw.reference_type === 'announcement' ? null : extractStatusSummary(`${titleNoEmoji} ${descNoEmoji}`, category);
 
   // Build concise, non-repetitive secondary text
   let secondaryText = '';
@@ -333,7 +335,7 @@ export function mapRawNotification(
     secondaryText = snippet.slice(0, 68);
   }
 
-  const isActionable = category !== 'system' || raw.reference_type === 'absence';
+  const isActionable = category !== 'system' || raw.reference_type === 'absence' || raw.reference_type === 'announcement';
   const isOverdueFollowup =
     category === 'followup' &&
     Boolean(statusBadgeText?.includes('متأخرة') || titleNoEmoji.includes('متأخر') || descNoEmoji.includes('متأخر'));

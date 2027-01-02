@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { In, InjectRepository, MoreThanOrEqual, Not, Repository, runAsSystem, runAsTenant, Where } from '../../database';
-import { User, UserRole } from './entities/user.entity';
+import { User, UserRole, type WorkingHours } from './entities/user.entity';
 import { Lead, LeadStage } from '../leads/entities/lead.entity';
 import { LeadQueueItem, QueueStatus } from '../leads/entities/lead-queue-item.entity';
 import { Order, OrderStatus } from '../orders/entities/order.entity';
@@ -40,6 +41,14 @@ const runningOrders = (): Where<Order> => ({
     { status: OrderStatus.COMPLETED, renewed_by_id: null, expires_at: MoreThanOrEqual(new Date()) },
   ],
 });
+
+function checkHours({ working_hours }: { working_hours?: WorkingHours | null }): void {
+  if (working_hours && working_hours.start_time === working_hours.end_time)
+    throw new BadRequestException('وقت نهاية الدوام يجب أن يختلف عن وقت بدايته');
+}
+
+/** Values from the database and from a request differ in their classes only. */
+const plain = (value: unknown): unknown => value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
 
 @Injectable()
 export class UsersService {
@@ -126,6 +135,7 @@ export class UsersService {
     if (existing) {
       throw new ConflictException('Email already in use');
     }
+    checkHours(createUserDto);
 
     const password_hash = await hashPassword(createUserDto.password);
 
@@ -150,6 +160,7 @@ export class UsersService {
           email: savedUser.email,
           role: savedUser.role,
           supervisor_id: savedUser.supervisor_id,
+          ...(savedUser.working_hours && { working_hours: savedUser.working_hours }),
         },
       },
     );
@@ -158,12 +169,14 @@ export class UsersService {
   }
 
   async updateUser(tenantId: string, id: string, updateUserDto: UpdateUserDto): Promise<User> {
+    checkHours(updateUserDto);
     const user = await this.findById(tenantId, id);
     const oldSnapshot: Record<string, any> = {
       name: user.name,
       email: user.email,
       role: user.role,
       supervisor_id: user.supervisor_id,
+      working_hours: user.working_hours,
     };
 
     Object.assign(user, updateUserDto);
@@ -173,7 +186,7 @@ export class UsersService {
     const changedOld: Record<string, any> = {};
     const changedNew: Record<string, any> = {};
     for (const key of Object.keys(oldSnapshot)) {
-      if (oldSnapshot[key] !== (savedUser as any)[key]) {
+      if (!isDeepStrictEqual(plain(oldSnapshot[key]), plain((savedUser as any)[key]))) {
         changedOld[key] = oldSnapshot[key];
         changedNew[key] = (savedUser as any)[key];
       }

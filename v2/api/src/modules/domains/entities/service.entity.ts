@@ -21,8 +21,13 @@ export class Service extends TenantBaseEntity {
   @Prop({ type: String, maxlength: 150, required: true })
   name: string;
 
-  @Prop({ type: String, maxlength: 1000, default: null })
+  /** Explains the service to employees, who may pass it on to customers. */
+  @Prop({ type: String, maxlength: 4000, default: null })
   description: string | null;
+
+  /** A page about the service. */
+  @Prop({ type: String, maxlength: 500, default: null })
+  link: string | null;
 
   @Prop({ type: String, enum: ServiceType, default: ServiceType.ONE_TIME })
   type: ServiceType;

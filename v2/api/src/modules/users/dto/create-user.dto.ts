@@ -1,6 +1,8 @@
-import { IsString, IsEmail, IsNotEmpty, IsOptional, IsEnum, IsBoolean, MinLength } from 'class-validator';
+import { IsString, IsEmail, IsNotEmpty, IsOptional, IsEnum, IsBoolean, MinLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole } from '../entities/user.entity';
+import { WorkingHoursDto } from './working-hours.dto';
 
 export class CreateUserDto {
   @ApiProperty({ description: 'The full name of the user' })
@@ -38,4 +40,10 @@ export class CreateUserDto {
   @IsBoolean()
   @IsOptional()
   is_test_account?: boolean;
+
+  @ApiPropertyOptional({ type: WorkingHoursDto, nullable: true, description: 'Own working days and hours; null for those of the company' })
+  @ValidateNested()
+  @Type(() => WorkingHoursDto)
+  @IsOptional()
+  working_hours?: WorkingHoursDto | null;
 }

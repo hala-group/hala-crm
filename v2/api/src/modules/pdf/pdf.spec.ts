@@ -55,7 +55,7 @@ describe('invoice', () => {
   });
 
   it('is not said to be sent when no mail server is set up', async () => {
-    const mail = new MailService(new ConfigService({}), new PdfService());
+    const mail = new MailService(new ConfigService({}), new PdfService(), null as never, null as never, null as never);
     expect(await mail.sendInvoice('a@example.test', invoice())).toEqual({ simulated: true });
   });
 });

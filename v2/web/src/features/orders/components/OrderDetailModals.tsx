@@ -6,8 +6,10 @@ import {
   addOrderPayment,
   deleteOrder,
   downloadOrderInvoice,
+  getInvoiceSenders,
   sendOrderInvoiceEmail,
   updateOrder,
+  type InvoiceSenders,
   type OrderItem,
 } from '../../../core/api/orders.api';
 import { apiErrorMessage } from '../../../core/api/client';
@@ -351,16 +353,37 @@ export function SendInvoiceEmailModal({
 }) {
   const [recipientEmail, setRecipientEmail] = useState(order.email || '');
   const [customMessage, setCustomMessage] = useState('');
+  const [senders, setSenders] = useState<InvoiceSenders | null>(null);
+  const [mailboxId, setMailboxId] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setRecipientEmail(order.email || '');
-      setCustomMessage('');
-      setError(null);
-    }
-  }, [open, order.email]);
+    if (!open) return;
+    setRecipientEmail(order.email || '');
+    setCustomMessage('');
+    setError(null);
+    setSenders(null);
+    let isCurrent = true;
+    getInvoiceSenders(order.id)
+      .then((next) => {
+        if (!isCurrent) return;
+        setSenders(next);
+        setMailboxId(next.default_id ?? (next.has_server ? '' : next.mailboxes[0]?.id ?? ''));
+      })
+      .catch((err) => {
+        if (isCurrent) setError(apiErrorMessage(err, 'تعذر تحميل صناديق البريد.'));
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [open, order.id, order.email]);
+
+  const senderOptions = [
+    // Without a mailbox the API takes the usual one of the domain, so the server is offered only when there is none.
+    ...(senders?.has_server && !senders.default_id ? [{ value: '', label: 'بريد النظام' }] : []),
+    ...(senders?.mailboxes ?? []).map(({ id, from_address }) => ({ value: id, label: from_address })),
+  ];
 
   const handleSend = async (e: FormEvent) => {
     e.preventDefault();
@@ -374,6 +397,8 @@ export function SendInvoiceEmailModal({
       const { simulated, message } = await sendOrderInvoiceEmail(order.id, {
         recipientEmail: recipientEmail.trim(),
         customMessage: customMessage.trim() || undefined,
+        mailbox_id: mailboxId || undefined,
+        client_id: crypto.randomUUID(),
       });
       if (simulated) {
         setError(message);
@@ -398,7 +423,7 @@ export function SendInvoiceEmailModal({
           <Button variant="secondary" onClick={onClose}>
             إلغاء
           </Button>
-          <Button htmlType="submit" form="send-invoice-form" variant="primary" loading={sending}>
+          <Button htmlType="submit" form="send-invoice-form" variant="primary" loading={sending} disabled={senderOptions.length === 0}>
             إرسال الفاتورة
           </Button>
         </>
@@ -410,8 +435,12 @@ export function SendInvoiceEmailModal({
         style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
       >
         {error && <Alert tone="critical">{error}</Alert>}
+        {senders && senderOptions.length === 0 && (
+          <Alert tone="warning">لا يوجد بريد لإرسال الفاتورة منه. يضيفه المدير من الإعدادات، أو نزّل الفاتورة وأرسلها بنفسك.</Alert>
+        )}
+        <Select label="من" value={mailboxId} onChange={setMailboxId} options={senderOptions} disabled={senderOptions.length < 2} />
         <TextField
-          label="البريد الإلكتروني *"
+          label="إلى *"
           type="email"
           value={recipientEmail}
           onChange={(e) => setRecipientEmail(e.target.value)}

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { CheckCircle2, Circle, RefreshCw, Save, UploadCloud } from 'lucide-react';
+import { RefreshCw, Save, UploadCloud } from 'lucide-react';
 import { tenantLogoUrl, type TenantSettings } from '../../../core/api/settings.api';
 import { COUNTRIES } from '../../../core/utils/countries';
 import {
@@ -12,10 +12,10 @@ import {
   TextField,
 } from '../../../ui';
 import {
-  WORK_DAYS,
   currencyOptions,
   timezoneOptions,
 } from '../settings.constants';
+import { WorkDaysPicker } from '../WorkDaysPicker';
 
 export interface CompanyFormState {
   name: string;
@@ -79,17 +79,6 @@ export function CompanyTab({
     onChange: (e: { target: { value: string } }) => onChange((prev) => ({ ...prev, [name]: e.target.value })),
   });
 
-  const toggleWorkDay = (dayKey: string) => {
-    onChange((prev) => {
-      const exists = prev.work_days.includes(dayKey);
-      if (exists) {
-        if (prev.work_days.length <= 1) return prev;
-        return { ...prev, work_days: prev.work_days.filter((d) => d !== dayKey) };
-      }
-      return { ...prev, work_days: [...prev.work_days, dayKey] };
-    });
-  };
-
   return (
     <div className="stripe-stack">
       <PageModule
@@ -139,7 +128,7 @@ export function CompanyTab({
         </div>
       </PageModule>
 
-      <PageModule title="بيانات الفاتورة" subtitle="ما يظهر للعميل في الفاتورة ورسالة البريد. الخانة الفارغة لا تظهر.">
+      <PageModule title="بيانات الفاتورة" subtitle="ما يظهر للعميل في الفاتورة ورسالة البريد. الخانة الفارغة لا تظهر. لكل مجال أن يغيّرها من تبويب المجالات.">
         <div className="company-logo-row">
           <img src={logo ?? '/logo.webp'} alt="شعار الفاتورة" />
           <div>
@@ -224,22 +213,7 @@ export function CompanyTab({
             <div className="settings-field-heading">
               أيام العمل الأسبوعية الرسمية (الأيام غير المحددة تُحسب عطلة أسبوعية)
             </div>
-            <div className="settings-days-row">
-              {WORK_DAYS.map((day) => {
-                const active = form.work_days.includes(day.key);
-                return (
-                  <button
-                    key={day.key}
-                    type="button"
-                    className={`settings-day-pill ${active ? 'active' : ''}`}
-                    onClick={() => toggleWorkDay(day.key)}
-                  >
-                    {active ? <CheckCircle2 size={14} /> : <Circle size={14} />}
-                    <span>{day.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <WorkDaysPicker value={form.work_days} onChange={(work_days) => onChange((prev) => ({ ...prev, work_days }))} />
           </div>
 
           <div className="settings-form-grid">

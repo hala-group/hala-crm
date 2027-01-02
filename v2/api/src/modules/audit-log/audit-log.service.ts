@@ -100,7 +100,7 @@ export class AuditLogService {
   private readonly sensitive: Where<AuditLog>[] = [
     { action: In([AuditLogAction.DELETE, AuditLogAction.FAILED_LOGIN, AuditLogAction.DEVICE_AUTH]) },
     { module: 'users', action: In([AuditLogAction.UPDATE, AuditLogAction.STATUS_CHANGE, AuditLogAction.ASSIGN]) },
-    { module: 'whatsapp' },
+    { module: In(['whatsapp', 'passwords']) },
     { description: Contains('إلغاء') },
   ];
 

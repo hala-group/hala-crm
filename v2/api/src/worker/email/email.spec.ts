@@ -12,7 +12,7 @@ import { EmailMailbox, EmailMessage } from '../../modules/emails/entities/email.
 import type { LeaseService } from '../lease.service';
 import { EmailRepliesService } from './email-replies.service';
 import { EmailSyncService, MAX_EMAIL_BYTES } from './email-sync.service';
-import { MailLoginError } from './mail-transport';
+import { MailLoginError } from '../../modules/emails/mail-transport';
 
 const PASSWORD = 'secret of the test';
 const key = randomBytes(32).toString('base64');

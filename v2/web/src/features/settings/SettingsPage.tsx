@@ -126,6 +126,7 @@ const DEFAULT_USER_FORM: UserFormState = {
   role: 'sales_rep',
   supervisor_id: '',
   is_test_account: false,
+  working_hours: null,
   domains: [],
 };
 
@@ -365,6 +366,7 @@ export function SettingsPage() {
   useEffect(() => {
     if (activeTab === 'team') {
       void loadUsers();
+      void loadCompany();
       void loadIntegrations();
     } else if (activeTab === 'domains') {
       void loadIntegrations();
@@ -403,6 +405,12 @@ export function SettingsPage() {
     [users],
   );
 
+  const companyHours = {
+    work_days: tenant?.work_days?.length ? tenant.work_days : DEFAULT_COMPANY_FORM.work_days,
+    start_time: (tenant?.shift_start_time || DEFAULT_COMPANY_FORM.shift_start_time).slice(0, 5),
+    end_time: (tenant?.shift_end_time || DEFAULT_COMPANY_FORM.shift_end_time).slice(0, 5),
+  };
+
   const openCreateUser = () => {
     setEditingUser(null);
     setError(null);
@@ -422,6 +430,7 @@ export function SettingsPage() {
       role: u.role,
       supervisor_id: u.supervisor_id || '',
       is_test_account: Boolean(u.is_test_account),
+      working_hours: u.working_hours ?? null,
       domains: null,
     });
     setUserModalOpen(true);
@@ -453,6 +462,11 @@ export function SettingsPage() {
       setError('كلمة المرور يجب أن تكون 6 أحرف على الأقل.');
       return;
     }
+    const hours = userForm.role === 'admin' ? null : userForm.working_hours;
+    if (hours && (!hours.start_time || !hours.end_time || hours.start_time === hours.end_time)) {
+      setError('حدد بداية الدوام ونهايته، ولا يكونان نفس الوقت.');
+      return;
+    }
     setUserSaving(true);
     setError(null);
     try {
@@ -464,6 +478,7 @@ export function SettingsPage() {
           phone: userForm.phone.trim() || null,
           supervisor_id: userForm.role === 'sales_rep' ? userForm.supervisor_id || null : null,
           is_test_account: userForm.is_test_account,
+          working_hours: userForm.role === 'admin' ? null : userForm.working_hours,
         });
         setUsers((prev) => prev.map((u) => (u.id === editingUser.id ? updated : u)));
         setSelectedMember((prev) => (prev?.id === editingUser.id ? updated : prev));
@@ -481,6 +496,7 @@ export function SettingsPage() {
               ? userForm.supervisor_id
               : null,
           is_test_account: userForm.is_test_account,
+          working_hours: userForm.role === 'admin' ? null : userForm.working_hours,
         });
         setUsers((prev) => [created, ...prev]);
         try {
@@ -1085,6 +1101,7 @@ export function SettingsPage() {
         onChange={setUserForm}
         supervisorOptions={supervisorOptions}
         accounts={whatsappAccounts}
+        companyHours={companyHours}
         saving={userSaving}
         error={error}
         onClose={() => setUserModalOpen(false)}
@@ -1107,6 +1124,7 @@ export function SettingsPage() {
 
       <MemberDetailsDrawer
         user={selectedMember}
+        companyHours={companyHours}
         supervisorName={selectedMemberSupervisor}
         onClose={() => setSelectedMember(null)}
         onEditUser={openEditUser}

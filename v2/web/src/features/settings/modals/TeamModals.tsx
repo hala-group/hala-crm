@@ -21,6 +21,7 @@ import {
   type ReassignDataDto,
   type TeamUser,
   type UserWorkloadStats,
+  type WorkingHours,
 } from '../../../core/api/users.api';
 import { formatArabicDate, formatArabicDateTime } from '../../../core/utils/format';
 import { formatPresenceLabel } from '../../../core/utils/presence';
@@ -45,9 +46,14 @@ import {
   INITIAL_PERMISSION_FEATURES,
   ROLE_LABELS,
   ROLE_OPTIONS,
+  WORK_DAYS,
   type PermissionFeatureRow,
 } from '../settings.constants';
+import { WorkDaysPicker } from '../WorkDaysPicker';
 import { UserDomains } from '../../domains/UserDomains';
+
+const describeHours = ({ work_days, start_time, end_time }: WorkingHours) =>
+  `${WORK_DAYS.filter(({ key }) => work_days.includes(key)).map(({ label }) => label).join('، ')}، من ${start_time} إلى ${end_time}`;
 
 export interface UserFormState {
   name: string;
@@ -57,6 +63,8 @@ export interface UserFormState {
   role: string;
   supervisor_id: string;
   is_test_account: boolean;
+  /** null for the hours of the company. */
+  working_hours: WorkingHours | null;
   /** null until the user's domains are loaded, so that they are not saved as empty. */
   domains: UserDomainAccess[] | null;
 }
@@ -68,6 +76,7 @@ export function UserFormModal({
   onChange,
   supervisorOptions,
   accounts,
+  companyHours,
   saving,
   error,
   onClose,
@@ -79,6 +88,7 @@ export function UserFormModal({
   onChange: (updater: (prev: UserFormState) => UserFormState) => void;
   supervisorOptions: Array<{ value: string; label: string }>;
   accounts: WhatsAppAccountItem[];
+  companyHours: WorkingHours;
   saving: boolean;
   error: string | null;
   onClose: () => void;
@@ -161,6 +171,45 @@ export function UserFormModal({
             <span className="domain-muted">جاري تحميل مجالات المستخدم...</span>
           )}
         </div>
+        {form.role !== 'admin' && (
+          <div className="settings-modal-stack" style={{ gap: 8 }} role="group" aria-label="الدوام">
+            <span className="domain-row-title">الدوام</span>
+            <label className="settings-inline-checkbox">
+              <Checkbox
+                checked={form.working_hours !== null}
+                onChange={(checked) => onChange((p) => ({ ...p, working_hours: checked ? companyHours : null }))}
+                ariaLabel="دوام خاص بهذا الموظف"
+              />
+              <span>دوام خاص بهذا الموظف</span>
+            </label>
+            {form.working_hours ? (
+              <>
+                <WorkDaysPicker
+                  value={form.working_hours.work_days}
+                  onChange={(work_days) => onChange((p) => ({ ...p, working_hours: p.working_hours && { ...p.working_hours, work_days } }))}
+                />
+                <div className="task-form-row">
+                  {(['start_time', 'end_time'] as const).map((name) => (
+                    <TextField
+                      key={name}
+                      label={name === 'start_time' ? 'من الساعة' : 'إلى الساعة'}
+                      type="time"
+                      dir="ltr"
+                      value={form.working_hours![name]}
+                      onChange={(e) => onChange((p) => ({ ...p, working_hours: p.working_hours && { ...p.working_hours, [name]: e.target.value } }))}
+                    />
+                  ))}
+                </div>
+                <span className="domain-muted">
+                  {form.working_hours.end_time < form.working_hours.start_time && 'ينتهي في اليوم التالي. '}
+                  يسري على الحضور والتأخير وتنبيه الانقطاع من الآن. الأيام السابقة لا تتغير.
+                </span>
+              </>
+            ) : (
+              <span className="domain-muted">{describeHours(companyHours)} (دوام الشركة)</span>
+            )}
+          </div>
+        )}
         <label className="settings-inline-checkbox">
           <Checkbox
             checked={form.is_test_account}
@@ -324,6 +373,7 @@ export function ResetPasswordModal({
 
 export function MemberDetailsDrawer({
   user,
+  companyHours,
   supervisorName,
   onClose,
   onEditUser,
@@ -336,6 +386,7 @@ export function MemberDetailsDrawer({
   onDeleteUser,
 }: {
   user: TeamUser | null;
+  companyHours: WorkingHours;
   supervisorName: string | null;
   onClose: () => void;
   onEditUser: (u: TeamUser) => void;
@@ -431,6 +482,14 @@ export function MemberDetailsDrawer({
                   : 'لم يسجل دخولاً بعد'}
             </span>
           </div>
+          {user.role !== 'admin' && (
+            <div>
+              <span className="settings-meta-k">الدوام</span>
+              <span className="settings-meta-v">
+                {describeHours(user.working_hours ?? companyHours)}{!user.working_hours && ' (دوام الشركة)'}
+              </span>
+            </div>
+          )}
           {user.created_at && (
             <div>
               <span className="settings-meta-k">تاريخ الإضافة</span>

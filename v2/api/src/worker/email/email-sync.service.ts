@@ -3,14 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
 import { type ParsedMail, simpleParser } from 'mailparser';
 import { fileStore } from '../../common/storage';
-import { SecretBox } from '../../common/utils/secret-box.util';
 import { InjectRepository, Repository, runAsSystem, runAsTenant } from '../../database';
 import { addToDomain } from '../../modules/customers/customer-domains';
 import { Customer } from '../../modules/customers/entities/customer.entity';
 import { cleanAddress, customersWithEmail } from '../../modules/emails/email-customers';
 import { type EmailAttachment, EmailMailbox, EmailMessage, type MailboxError } from '../../modules/emails/entities/email.entities';
 import { LeaseService } from '../lease.service';
-import { type Inbox, type ListedEmail, mailErrorCode, MailLoginError, MailTransport } from './mail-transport';
+import { type Inbox, type ListedEmail, mailErrorCode, MailLoginError, MailTransport } from '../../modules/emails/mail-transport';
+import { accessOf, UnreadablePasswordError } from '../../modules/emails/mailbox-access';
 
 const LEASE_MS = 5 * 60_000;
 const BATCH = 50;
@@ -20,17 +20,8 @@ const CLOCK_MS = 15 * 60_000;
 export const MAX_EMAIL_BYTES = 40 * 1024 * 1024;
 const MAX_TEXT = 100_000;
 
-export class UnreadablePasswordError extends Error {}
 /** The settings were changed, or another engine took over. Whoever did so goes on. */
 class InterruptedError extends Error {}
-
-export function accessOf(mailbox: EmailMailbox, config: ConfigService) {
-  try {
-    return { ...mailbox, password: new SecretBox(config.get<string>('WHATSAPP_ENCRYPTION_KEY')).decrypt(mailbox.password) };
-  } catch {
-    throw new UnreadablePasswordError('The password cannot be decrypted with WHATSAPP_ENCRYPTION_KEY');
-  }
-}
 
 const addressesOf = (header: ParsedMail['to']): string[] =>
   [header ?? []].flat().flatMap(({ value }) => value.map(({ address }) => cleanAddress(address))).filter(Boolean);

@@ -8,6 +8,7 @@ import { InjectRepository, Repository } from '../../database';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import type { SessionUser } from '../session/session.service';
+import { CONTACTS_SCOPE } from '../google-contacts/google-contacts.client';
 import { DriveSyncService } from './drive-sync.service';
 import { isAdmin } from './drive-tree';
 import { DriveConnection } from './entities/drive.entities';
@@ -27,7 +28,11 @@ export interface DriveStatus {
   /** Whether the server is set up for Google Drive at all. */
   is_available: boolean;
   /** Employees only learn whether there is a connection. */
-  connection: { google_email?: string; problem: GoogleProblem | null; is_listed: boolean; synced_at: Date | null } | null;
+  connection: {
+    google_email?: string; problem: GoogleProblem | null; is_listed: boolean; synced_at: Date | null;
+    /** For administrators. Null while customers are not put into the contacts. */
+    contacts?: { problem: GoogleProblem | null; synced_at: Date | null } | null;
+  } | null;
 }
 
 /** Connects the Google account of the company and disconnects it. */
@@ -46,18 +51,21 @@ export class DriveConnectionService {
     return {
       is_available: this.google.isConfigured,
       connection: found && {
-        ...(isAdmin(user) ? { google_email: found.google_email } : {}),
+        ...(isAdmin(user) ? {
+          google_email: found.google_email,
+          contacts: found.has_contacts ? { problem: found.contacts_problem, synced_at: found.contacts_synced_at } : null,
+        } : {}),
         problem: found.problem, is_listed: found.is_listed, synced_at: found.synced_at,
       },
     };
   }
 
   /** The address of Google's page, on which the administrator allows the access. */
-  start(user: SessionUser, origin: string): { url: string } {
+  start(user: SessionUser, origin: string, contacts = false): { url: string } {
     this.assertAvailable();
     if (!corsOrigins().includes(origin)) throw new BadRequestException('عنوان النظام غير مسموح به على الخادم');
     const state: ConsentState = { user_id: user.id, origin, expires: Date.now() + CONSENT_MS };
-    return { url: this.google.consentUrl(origin + RETURN_PATH, this.box().encrypt(JSON.stringify(state))) };
+    return { url: this.google.consentUrl(origin + RETURN_PATH, this.box().encrypt(JSON.stringify(state)), contacts ? [CONTACTS_SCOPE] : []) };
   }
 
   async finish(tenant_id: string, user: SessionUser, code: string, state: string): Promise<DriveStatus> {
@@ -67,13 +75,14 @@ export class DriveConnectionService {
     if (user_id !== user.id) throw new ForbiddenException('بدأ مستخدم آخر هذا الربط. ابدأ الربط من حسابك.');
     if (expires < Date.now()) throw new BadRequestException('انتهت مهلة الربط. ابدأ من جديد.');
 
-    const { refreshToken, email, isAllowed } = await this.google.exchange(code, origin + RETURN_PATH).catch((error) => {
+    const { refreshToken, email, isAllowed, scopes } = await this.google.exchange(code, origin + RETURN_PATH).catch((error) => {
       throw this.explained(error);
     });
     if (!isAllowed) throw new BadRequestException('لم تمنح النظام إذن Drive. أعد الربط وضع علامة على إذن Google Drive في صفحة جوجل.');
     if (!refreshToken || !email) throw new ServiceUnavailableException('لم يرسل جوجل بيانات الربط كاملة. حاول مرة أخرى.');
 
-    const changes = { refresh_token: this.box().encrypt(refreshToken), problem: null };
+    const has_contacts = scopes.includes(CONTACTS_SCOPE);
+    const changes = { refresh_token: this.box().encrypt(refreshToken), problem: null, has_contacts, contacts_problem: null };
     const current = await this.connections.findOne({ where: { tenant_id } });
     if (current && current.google_email.toLowerCase() !== email.toLowerCase())
       throw new ConflictException(`النظام مربوط بـ ${current.google_email}. افصله أولاً ثم اربط الحساب الآخر.`);
@@ -81,7 +90,18 @@ export class DriveConnectionService {
     if (current) await this.connections.update({ id, tenant_id }, changes);
 
     this.record(tenant_id, user.id, id, email, AuditLogAction.CREATE, current ? 'تجديد ربط Google Drive' : 'ربط Google Drive');
+    if (has_contacts !== Boolean(current?.has_contacts))
+      this.record(tenant_id, user.id, id, email, AuditLogAction.UPDATE, `${has_contacts ? 'تشغيل' : 'إيقاف'} إضافة العملاء إلى جهات اتصال Google`);
     void this.syncService.syncOne(id).catch(() => undefined);
+    return this.status(tenant_id, user);
+  }
+
+  async stopContacts(tenant_id: string, user: SessionUser): Promise<DriveStatus> {
+    const found = await this.connections.findOne({ where: { tenant_id, has_contacts: true } });
+    if (found) {
+      await this.connections.update({ id: found.id, tenant_id }, { has_contacts: false, contacts_problem: null });
+      this.record(tenant_id, user.id, found.id, found.google_email, AuditLogAction.UPDATE, 'إيقاف إضافة العملاء إلى جهات اتصال Google');
+    }
     return this.status(tenant_id, user);
   }
 
@@ -90,6 +110,10 @@ export class DriveConnectionService {
     const found = await this.connections.findOne({ where: { tenant_id } });
     if (!found) return { is_revoked: true };
     const connection = await this.leased(found.id);
+    if (!(await this.holdContacts(found.id))) {
+      await this.syncService.release(connection);
+      throw new ConflictException('يجري تحديث جهات الاتصال الآن. حاول بعد دقيقة.');
+    }
     const is_revoked = await Promise.resolve()
       .then(() => this.google.revoke(this.syncService.tokenOf(connection)))
       .then(() => true, () => false);
@@ -106,6 +130,20 @@ export class DriveConnectionService {
       await wait(500);
     }
     throw new ConflictException('يجري تحديث الملفات الآن. حاول بعد دقيقة.');
+  }
+
+  /** Likewise for a round of the contacts, which has a lease of its own. */
+  private async holdContacts(id: string): Promise<boolean> {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const now = new Date();
+      const { modifiedCount } = await this.connections.model.updateOne(
+        { _id: id, $or: [{ contacts_lease_until: null }, { contacts_lease_until: { $lt: now } }] },
+        { $set: { contacts_lease_owner: 'disconnect', contacts_lease_until: new Date(now.getTime() + 60_000) } },
+      );
+      if (modifiedCount) return true;
+      await wait(500);
+    }
+    return false;
   }
 
   private assertAvailable(): void {

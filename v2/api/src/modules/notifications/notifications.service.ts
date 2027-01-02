@@ -78,6 +78,18 @@ export class NotificationsService {
     );
   }
 
+  /** The user dealt with what these notifications are about. */
+  async markReferenceRead(tenant_id: string, user_id: string, reference_type: string, reference_id: string): Promise<void> {
+    await this.notificationRepository.update({ tenant_id, user_id, reference_type, reference_id }, { status: NotificationStatus.READ });
+  }
+
+  /** Takes back the notifications about a record, from everyone or from these users. */
+  async removeReference(tenant_id: string, reference_type: string, reference_id: string, userIds?: string[]): Promise<void> {
+    await this.notificationRepository.delete({
+      tenant_id, reference_type, reference_id, ...(userIds ? { user_id: In(userIds) } : {}),
+    });
+  }
+
   async registerDeviceToken(
     tenantId: string,
     userId: string,

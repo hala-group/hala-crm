@@ -534,7 +534,7 @@ export function AttendanceReportView({
                 </thead>
                 <tbody>
                   {groupedByDate.map((group) => (
-                    <FragmentGroup key={group.date} group={group} timezone={shiftTimezone} />
+                    <FragmentGroup key={group.date} group={group} timezone={shiftTimezone} shift={shiftConfig} />
                   ))}
                 </tbody>
               </table>
@@ -562,9 +562,12 @@ export function AttendanceReportView({
 function FragmentGroup({
   group,
   timezone,
+  shift,
 }: {
   group: { date: string; headerLabel: string; items: AttendanceRecordItem[] };
   timezone: string;
+  /** The hours of the company; other hours are shown with the employee. */
+  shift: ShiftConfig | null;
 }) {
   return (
     <>
@@ -610,6 +613,9 @@ function FragmentGroup({
                   </bdi>
                   {rec.user?.role && rec.user.role !== 'sales_rep' && (
                     <span className="perf-rep-cell-role">{getRoleLabelAr(rec.user.role)}</span>
+                  )}
+                  {shift && (rec.shift_start_time !== shift.shift_start_time || rec.shift_end_time !== shift.shift_end_time) && (
+                    <span className="perf-rep-cell-role">دوامه <bdi dir="ltr">{rec.shift_start_time}-{rec.shift_end_time}</bdi></span>
                   )}
                 </div>
               </div>

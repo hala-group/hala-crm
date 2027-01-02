@@ -24,9 +24,9 @@ import { WhatsappAccount, WhatsAppConnection } from './modules/whatsapp/entities
 
 type Part = Awaited<ReturnType<typeof fillCompany>>;
 
-/** Lists of the company itself, which name its employees, their devices, accounts and settings. */
+/** Lists of the company itself, which name its employees, their devices, accounts and settings. app.audience.spec.ts checks the last two. */
 const companyWide = [
-  '/attendance', '/calendar', '/tasks', '/team-chat', '/tenants', '/user-devices', '/users', '/files', '/drive',
+  '/attendance', '/calendar', '/tasks', '/team-chat', '/tenants', '/user-devices', '/users', '/files', '/drive', '/announcements', '/passwords',
 ];
 
 describe('two domains of one company', () => {
@@ -218,6 +218,28 @@ describe('two domains of one company', () => {
     expect((await send('PATCH', `/leads/${second.id}`, admin, { domain_id: visas.domain.id })).status).toBe(400);
   });
 
+  it('sends invoices from mailboxes of the user, or from the one that an administrator picked', async () => {
+    const order = `/orders/${software.records.orders.id}`;
+    const [own, foreign] = [software, visas].map(({ records }) => records['email-mailboxes'].id);
+    const offered = async (user: User) => {
+      const { body } = await send('GET', `${order}/invoice-senders`, user);
+      return { ids: body.mailboxes.map(({ id }: { id: string }) => id).sort(), usual: body.default_id };
+    };
+    expect(await offered(software.rep)).toEqual({ ids: [own], usual: null });
+    expect(await offered(admin)).toEqual({ ids: [own, foreign].sort(), usual: null });
+    expect((await send('POST', `${order}/send-invoice-email`, software.rep, { recipientEmail: 'a@example.com', mailbox_id: foreign })).status).toBe(400);
+    expect((await send('GET', `${order}/invoice-senders`, visas.rep)).status).toBe(404);
+
+    const invoice = `/domains/${software.domain.id}/invoice`;
+    expect((await send('PUT', invoice, software.rep, { invoice_mailbox_id: foreign })).status).toBe(403);
+    expect((await send('PUT', invoice, admin, { invoice_mailbox_id: visas.domain.id })).status).toBe(400);
+    expect((await send('PUT', invoice, admin, { invoice_email: 'wrong' })).status).toBe(400);
+    expect((await send('PUT', invoice, admin, { invoice_mailbox_id: foreign, invoice_name: 'Own', invoice_email: '' })).body)
+      .toMatchObject({ invoice_mailbox_id: foreign, invoice_name: 'Own', invoice_email: null });
+    expect(await offered(software.rep)).toEqual({ ids: [own, foreign].sort(), usual: foreign });
+    await send('PUT', invoice, admin, { invoice_mailbox_id: null });
+  });
+
   it('opens an uploaded payment proof only to those who may see its order', async () => {
     const form = new FormData();
     form.append('file', new Blob(['proof']), 'proof.png');
@@ -401,6 +423,11 @@ describe('two domains of one company', () => {
       expect(saved).toMatchObject({ default_price: 12.5, duration_months: 3, domain_id: domain.id });
       expect((await send('POST', `${path}/services`, admin, { name: 'دورة' })).status).toBe(409);
       expect((await send('PATCH', `${path}/services/${saved.id}`, admin, { type: 'one_time' })).body.duration_months).toBeNull();
+      const about = { description: 'x'.repeat(4000), link: 'https://example.com/a?b=1' };
+      expect((await send('PATCH', `${path}/services/${saved.id}`, admin, about)).body).toMatchObject(about);
+      for (const link of ['javascript:alert(1)', 'example.com', 'ftp://example.com'])
+        expect((await send('PATCH', `${path}/services/${saved.id}`, admin, { link })).status).toBe(400);
+      expect((await send('PATCH', `${path}/services/${saved.id}`, admin, { link: null })).body.link).toBeNull();
       expect((await send('PATCH', `/domains/${visas.domain.id}/services/${saved.id}`, admin, { name: 'x' })).status).toBe(404);
 
       await send('PATCH', path, admin, { is_active: false });

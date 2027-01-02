@@ -2,15 +2,19 @@ import { Body, Controller, Delete, Get, HttpCode, Post, UseGuards } from '@nestj
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { UserRole } from '../users/entities/user.entity';
 import type { SessionUser } from '../session/session.service';
 import { FinishGoogleCalendarDto, StartGoogleCalendarDto } from './dto/google-calendar.dto';
 import { GoogleCalendarService } from './google-calendar.service';
 
-/** Everyone manages only the connection of their own account. */
+/** Administrators only. Each manages the connection of their own account. */
 @ApiTags('calendar')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.ADMIN)
 @Controller('calendar/google')
 export class GoogleCalendarController {
   constructor(private readonly calendar: GoogleCalendarService) {}

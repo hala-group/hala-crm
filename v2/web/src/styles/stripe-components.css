@@ -98,6 +98,7 @@
 
 /* TextField */
 .stripe-field {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;

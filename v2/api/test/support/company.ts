@@ -1,10 +1,13 @@
 import { runAsSystem } from '../../src/database';
 import { AttendanceRecord } from '../../src/modules/attendance/entities/attendance-record.entity';
+import { Announcement, AnnouncementRead } from '../../src/modules/announcements/entities/announcement.entity';
+import { PasswordView, SharedPassword } from '../../src/modules/passwords/entities/password.entities';
 import { AuditLog, AuditLogAction } from '../../src/modules/audit-log/entities/audit-log.entity';
 import { GoogleCalendarConnection, GoogleCalendarEvent, GoogleTaskEvent } from '../../src/modules/calendar/entities/google-calendar.entities';
 import { Task } from '../../src/modules/tasks/entities/task.entity';
 import { DirectoryImport, DirectoryKind, DirectoryRecord } from '../../src/modules/directory/entities/directory-record.entity';
 import { EmailMailbox, EmailMessage } from '../../src/modules/emails/entities/email.entities';
+import { GoogleContact, GoogleContactLabel } from '../../src/modules/google-contacts/google-contact.entities';
 import { DriveAccess, DriveConnection, DriveItem } from '../../src/modules/drive/entities/drive.entities';
 import { UserFile } from '../../src/modules/files/entities/user-file.entity';
 import { DomainMember } from '../../src/modules/domains/entities/domain-member.entity';
@@ -104,12 +107,20 @@ export async function fillCompany(db: Fixtures, mark: string, companyId?: string
   const directory = await db.save(DirectoryRecord, { ...own, domain_id, kind: DirectoryKind.COMPANY, name: mark, country: mark, owner_id: rep.id });
   const directoryImport = await db.save(DirectoryImport, { ...own, domain_id, created: 1 });
   const calendar = await db.save(GoogleCalendarConnection, {
-    ...user, google_email: `${mark}@gmail.test`, refresh_token: `secret-${mark}`, app_origin: 'http://localhost:4300',
+    ...own, user_id: admin.id, google_email: `${mark}@gmail.test`, refresh_token: `secret-${mark}`, app_origin: 'http://localhost:4300',
   });
   const calendarEvent = await db.save(GoogleCalendarEvent, { ...own, connection_id: calendar.id, lead_id: lead.id, event_id: 'event' });
   const task = await db.save(Task, { ...own, user_id: rep.id, created_by: admin.id, title: mark, notes: mark, due_at: new Date() });
   await db.save(Task, { ...own, user_id: admin.id, created_by: admin.id, title: mark });
   const taskEvent = await db.save(GoogleTaskEvent, { ...own, connection_id: calendar.id, task_id: task.id, event_id: 'task' });
+  const contact = await db.save(GoogleContact, { ...own, connection_id: driveConnection.id, customer_id: customer.id, resource_name: `people/${mark}` });
+  const contactLabel = await db.save(GoogleContactLabel, { ...own, connection_id: driveConnection.id, domain_id, resource_name: `contactGroups/${mark}` });
+  const announcement = await db.save(Announcement, { ...own, title: mark, text: mark, domain_ids: [domain_id], user_ids: [admin.id], created_by: admin.id });
+  const announcementRead = await db.save(AnnouncementRead, { ...own, announcement_id: announcement.id, user_id: rep.id });
+  const password = await db.save(SharedPassword, {
+    ...own, name: mark, username: mark, password: `secret-${mark}`, domain_ids: [domain_id], changed_at: new Date(),
+  });
+  const passwordView = await db.save(PasswordView, { ...own, password_id: password.id, user_id: rep.id, user_name: rep.name, viewed_at: new Date() });
   const mailbox = await db.save(EmailMailbox, {
     ...own, domain_id, imap_host: 'imap.test', imap_port: 993, smtp_host: 'smtp.test', smtp_port: 465, username: mark, password: `secret-${mark}`,
     from_address: `${mark}@hala.test`,
@@ -130,7 +141,7 @@ export async function fillCompany(db: Fixtures, mark: string, companyId?: string
       users: rep, customers: customer, leads: lead, 'lead-distributions': distribution, queueItem, orders: order, notes: note, interest, items: item, payments: payment,
       notifications: notification, tokens: token, accounts: account, conversations: conversation, messages: message,
       authKey, lease, event, label, labelChat,
-      audit, files: file, drive: driveItem, driveConnection, driveAccess, 'user-devices': userDevice, attendance, chat, chatMessage, directory, directoryImport, calendar, calendarEvent, tasks: task, taskEvent, 'email-mailboxes': mailbox, emails: email, waitingEmail,
+      audit, files: file, drive: driveItem, driveConnection, driveAccess, contact, contactLabel, 'user-devices': userDevice, attendance, chat, chatMessage, directory, directoryImport, calendar, calendarEvent, tasks: task, taskEvent, announcements: announcement, announcementRead, passwords: password, passwordView, 'email-mailboxes': mailbox, emails: email, waitingEmail,
     },
   };
 }

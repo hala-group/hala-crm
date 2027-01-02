@@ -9,6 +9,11 @@ export class StartDriveDto {
   @IsString()
   @MaxLength(200)
   origin: string;
+
+  @ApiPropertyOptional({ description: 'Also ask to put customers into the contacts of the account' })
+  @IsOptional()
+  @IsBoolean()
+  contacts?: boolean;
 }
 
 export class FinishDriveDto {

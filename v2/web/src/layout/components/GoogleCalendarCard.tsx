@@ -10,7 +10,7 @@ import { Alert, Badge, Button } from '../../ui';
 
 const REFRESH_MS = 10_000;
 
-/** Connects the follow-ups and tasks of the signed-in employee to their own Google Calendar. */
+/** For administrators: connects their own follow-ups and tasks to their Google Calendar. */
 export function GoogleCalendarCard() {
   const [status, setStatus] = useState<GoogleCalendarStatus | null>(null);
   const [busy, setBusy] = useState(false);

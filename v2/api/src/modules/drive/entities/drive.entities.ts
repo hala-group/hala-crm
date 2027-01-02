@@ -57,6 +57,27 @@ export class DriveConnection {
   @Prop({ type: Date, default: null })
   synced_at: Date | null;
 
+  /** Whether the account also allowed that customers are put into its contacts; see `ContactSyncService`. */
+  @Prop({ type: Boolean, default: false })
+  has_contacts: boolean;
+
+  @Prop({ type: String, default: null })
+  contacts_problem: GoogleProblem | null;
+
+  /** When all customers were last there. */
+  @Prop({ type: Date, default: null })
+  contacts_synced_at: Date | null;
+
+  /** False before the contacts at Google were read, and while it is not known whether new ones arrived there. */
+  @Prop({ type: Boolean, default: false })
+  contacts_are_known: boolean;
+
+  @Prop({ type: String, default: null })
+  contacts_lease_owner: string | null;
+
+  @Prop({ type: Date, default: null })
+  contacts_lease_until: Date | null;
+
   @Prop({ type: String, default: null })
   lease_owner: string | null;
 

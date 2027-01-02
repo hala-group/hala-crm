@@ -1,5 +1,12 @@
 import { apiRequest } from './client';
 
+/** HH:mm in the timezone of the company's shifts; an end before the start is on the next day. */
+export interface WorkingHours {
+  work_days: string[];
+  start_time: string;
+  end_time: string;
+}
+
 export interface TeamUser {
   id: string;
   name: string;
@@ -16,6 +23,8 @@ export interface TeamUser {
   } | null;
   is_active: boolean;
   is_test_account?: boolean;
+  /** Null while the hours of the company apply. */
+  working_hours?: WorkingHours | null;
   is_online?: boolean;
   last_seen_at?: string | null;
   last_active_at?: string | null;

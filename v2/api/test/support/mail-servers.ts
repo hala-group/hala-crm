@@ -1,6 +1,6 @@
 import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
 import type { ImapFlowOptions } from 'imapflow';
-import { type MailAccess, MailTransport } from '../../src/worker/email/mail-transport';
+import { type MailAccess, MailTransport } from '../../src/modules/emails/mail-transport';
 
 /** Speaks to the servers below without encryption, which the real one always asks for. */
 export class PlainMailTransport extends MailTransport {

@@ -156,6 +156,8 @@ export const AUDIT_MODULES = [
   { key: 'emails', label: 'البريد الوارد' },
   { key: 'calendar', label: 'تقويم جوجل' },
   { key: 'tasks', label: 'المهام' },
+  { key: 'announcements', label: 'إعلانات الإدارة' },
+  { key: 'passwords', label: 'كلمات المرور' },
   { key: 'users', label: 'المستخدمين' },
   { key: 'domains', label: 'المجالات والخدمات' },
   { key: 'devices', label: 'الأجهزة' },
@@ -175,6 +177,7 @@ export const AUDIT_ACTION_OPTIONS = [
   { value: 'LOGIN', label: 'تسجيل دخول (LOGIN)' },
   { value: 'FAILED_LOGIN', label: 'دخول فاشل (FAILED_LOGIN)' },
   { value: 'EMAIL_SENT', label: 'إرسال بريد (EMAIL_SENT)' },
+  { value: 'VIEW', label: 'عرض كلمة مرور (VIEW)' },
   { value: 'EXPORT', label: 'تصدير ملف (EXPORT)' },
   { value: 'DEVICE_AUTH', label: 'توثيق جهاز (DEVICE_AUTH)' },
 ];
@@ -191,6 +194,10 @@ export const AUDIT_MODULE_LABELS: Record<string, string> = {
   auth: 'تسجيل الدخول',
   settings: 'الشركة',
   whatsapp: 'واتساب',
+  calendar: 'تقويم جوجل',
+  tasks: 'المهام',
+  announcements: 'إعلانات الإدارة',
+  passwords: 'كلمات المرور',
 };
 
 export function getAuditActionMeta(action: string): {
@@ -215,6 +222,8 @@ export function getAuditActionMeta(action: string): {
       return { label: 'دخول فاشل', tone: 'critical' };
     case 'DEVICE_AUTH':
       return { label: 'توثيق جهاز', tone: 'warning' };
+    case 'VIEW':
+      return { label: 'عرض', tone: 'warning' };
     case 'EXPORT':
       return { label: 'تصدير ملف', tone: 'warning' };
     case 'EMAIL_SENT':

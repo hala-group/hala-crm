@@ -2,14 +2,14 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { InjectRepository, Not, Repository, runAsSystem, runAsTenant } from '../../database';
 import { NotificationCategory } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
-import { DEFAULT_ABSENCE_MINUTES, DEFAULT_WORK_DAYS, Tenant } from '../tenants/entities/tenant.entity';
+import { DEFAULT_ABSENCE_MINUTES, Tenant } from '../tenants/entities/tenant.entity';
 import { isOnline, User, UserRole } from '../users/entities/user.entity';
 import { AttendanceService } from './attendance.service';
+import { companyRulesFor, isWorkDay } from './working-hours';
 
 const EVERY_MS = 60_000;
 /** After a longer pause between two rounds, the API was asleep or without its database, and could see nobody. */
 const LONGEST_PAUSE_MS = 3 * EVERY_MS;
-const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 /** Records when users were last seen and last active, and tells the administrators who is absent during working hours. */
 @Injectable()
@@ -48,15 +48,16 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
 
   private async check(tenant: Tenant, now: Date): Promise<void> {
     const minutes = tenant.absence_alert_minutes ?? DEFAULT_ABSENCE_MINUTES;
-    const { shiftDate, shiftStartDateTime: start, shiftEndDateTime: end } = this.attendance.resolveShiftInfo(tenant, now);
-    const day = DAY_KEYS[new Date(`${shiftDate}T12:00:00Z`).getUTCDay()];
-    if (!minutes || now < start || now >= end || !(tenant.work_days ?? DEFAULT_WORK_DAYS).includes(day)) return;
+    if (!minutes) return;
 
     const tenant_id = tenant.id;
     const employees = await this.users.find({
       where: { tenant_id, is_active: true, is_test_account: Not(true), role: Not(UserRole.ADMIN) },
     });
     for (const user of employees) {
+      const rules = companyRulesFor(tenant, user);
+      const { shiftDate, shiftStartDateTime: start, shiftEndDateTime: end } = this.attendance.resolveShiftInfo(rules, now);
+      if (now < start || now >= end || !isWorkDay(rules, shiftDate)) continue;
       const awaySince = latest(start, user.last_active_at, user.created_at);
       if (now.getTime() - latest(awaySince, this.watchingSince).getTime() < minutes * 60_000) continue;
       if (user.absence_alerted_at && user.absence_alerted_at >= awaySince) continue;

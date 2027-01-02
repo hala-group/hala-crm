@@ -8,7 +8,10 @@ export interface DomainService {
   id: string;
   domain_id: string;
   name: string;
+  /** Explains the service to employees. */
   description?: string | null;
+  /** A page about the service. */
+  link?: string | null;
   type: ServiceType;
   duration_months?: number | null;
   default_price?: number | null;
@@ -16,10 +19,21 @@ export interface DomainService {
   is_active: boolean;
 }
 
-export interface Domain {
+export const INVOICE_FIELDS = [
+  'invoice_name', 'invoice_address', 'invoice_phone', 'invoice_email', 'invoice_website', 'invoice_tax_number', 'invoice_footer',
+] as const;
+
+/** Printed on invoices of the domain; null for what the company has. */
+export type DomainInvoice = Record<(typeof INVOICE_FIELDS)[number], string | null> & {
+  /** The mailbox that invoices leave from by themselves. */
+  invoice_mailbox_id: string | null;
+};
+
+export interface Domain extends Partial<DomainInvoice> {
   id: string;
   name: string;
   image_url?: string | null;
+  invoice_logo_url?: string | null;
   color?: string | null;
   sort_order: number;
   is_active: boolean;
@@ -82,6 +96,14 @@ export function setDomainImage(id: string, file: File): Promise<Domain> {
   const body = new FormData();
   body.append('file', file);
   return apiRequest<Domain>(`/domains/${id}/image`, { method: 'POST', body });
+}
+
+export const setDomainInvoice = (id: string, dto: DomainInvoice) => send<Domain>('PUT', `/${id}/invoice`, dto);
+export const removeDomainInvoiceLogo = (id: string) => send<Domain>('DELETE', `/${id}/invoice-logo`);
+export function setDomainInvoiceLogo(id: string, file: File): Promise<Domain> {
+  const body = new FormData();
+  body.append('file', file);
+  return apiRequest<Domain>(`/domains/${id}/invoice-logo`, { method: 'POST', body });
 }
 
 export const addDomainService = (id: string, dto: ServiceInput) =>

@@ -1,7 +1,7 @@
 import { ENV } from '../config/env';
 import type { WhatsAppConnection, WhatsAppLinkError } from '../utils/whatsapp';
 import { apiDownloadBlob, apiRequest } from './client';
-import type { TeamUser } from './users.api';
+import type { TeamUser, WorkingHours } from './users.api';
 
 export interface TenantSettings {
   id: string;
@@ -139,6 +139,7 @@ export async function createUser(dto: {
   phone?: string;
   supervisor_id?: string | null;
   is_test_account?: boolean;
+  working_hours?: WorkingHours | null;
 }): Promise<TeamUser> {
   return apiRequest<TeamUser>('/users', {
     method: 'POST',
@@ -155,6 +156,7 @@ export async function updateUser(
     phone?: string | null;
     supervisor_id?: string | null;
     is_test_account?: boolean;
+    working_hours?: WorkingHours | null;
   },
 ): Promise<TeamUser> {
   return apiRequest<TeamUser>(`/users/${id}`, {

@@ -1,14 +1,12 @@
-import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import sharp from 'sharp';
-import { fileStore } from '../../common/storage';
-import { imageExtension } from '../../common/utils/image.util';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { readLogo, removeLogo, storeLogo } from '../../common/utils/logo.util';
 import { acrossDomains, InjectRepository, Repository } from '../../database';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import { Order } from '../orders/entities/order.entity';
+import type { Domain } from '../domains/entities/domain.entity';
 import { InvoiceSeller } from '../pdf/invoice';
 import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { Tenant } from './entities/tenant.entity';
@@ -60,23 +58,9 @@ export class TenantsService {
 
   // ---------------------------------------------------------------- Invoices
 
-  /** Stored as PNG, because the PDF cannot show WEBP. */
   async setLogo(id: string, content: Buffer, actorId: string): Promise<Tenant> {
-    if (!imageExtension(content)) throw new BadRequestException('الشعار يجب أن يكون بصيغة PNG أو JPG أو WEBP');
-    let png: Buffer;
-    try {
-      png = await sharp(content, { limitInputPixels: 40_000_000 })
-        .rotate()
-        .resize(800, 800, { fit: 'inside', withoutEnlargement: true })
-        .png()
-        .toBuffer();
-    } catch {
-      throw new BadRequestException('تعذرت قراءة ملف الشعار؛ جرّب صورة أخرى');
-    }
     const tenant = await this.findOne(id);
-    const name = `${randomUUID()}.png`;
-    await fileStore().write(`logos/${name}`, png);
-    return this.changeLogo(tenant, `/tenants/logos/${name}`, actorId, 'تغيير شعار الفاتورة');
+    return this.changeLogo(tenant, await storeLogo(content), actorId, 'تغيير شعار الفاتورة');
   }
 
   /** Back to the logo of Hala. */
@@ -88,7 +72,7 @@ export class TenantsService {
     const old = tenant.logo_url;
     tenant.logo_url = logo_url;
     await this.tenantsRepository.save(tenant);
-    if (old) await fileStore().remove(`logos/${path.basename(old)}`);
+    await removeLogo(old);
     this.record(tenant, actorId, description);
     return tenant;
   }
@@ -99,19 +83,18 @@ export class TenantsService {
     return `logos/${name}`;
   }
 
-  /** The company as invoices show it. */
-  async seller(id: string): Promise<InvoiceSeller> {
+  /** The seller as invoices of the domain show it. What the domain leaves empty is taken from the company. */
+  async seller(id: string, domain: Domain): Promise<InvoiceSeller> {
     const tenant = await this.findOne(id);
-    const logo = tenant.logo_url && (await fileStore().read(`logos/${path.basename(tenant.logo_url)}`));
     return {
-      name: tenant.invoice_name || tenant.name,
-      address: tenant.invoice_address,
-      phone: tenant.invoice_phone,
-      email: tenant.invoice_email,
-      website: tenant.invoice_website,
-      tax_number: tenant.invoice_tax_number,
-      footer: tenant.invoice_footer,
-      logo: logo || (await readFile(path.join(__dirname, '../../assets/hala-logo.png'))),
+      name: domain.invoice_name || tenant.invoice_name || tenant.name,
+      address: domain.invoice_address || tenant.invoice_address,
+      phone: domain.invoice_phone || tenant.invoice_phone,
+      email: domain.invoice_email || tenant.invoice_email,
+      website: domain.invoice_website || tenant.invoice_website,
+      tax_number: domain.invoice_tax_number || tenant.invoice_tax_number,
+      footer: domain.invoice_footer || tenant.invoice_footer,
+      logo: (await readLogo(domain.invoice_logo_url)) ?? (await readLogo(tenant.logo_url)) ?? (await readFile(path.join(__dirname, '../../assets/hala-logo.png'))),
     };
   }
 

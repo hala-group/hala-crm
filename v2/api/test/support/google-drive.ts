@@ -32,6 +32,7 @@ export async function googleDriveServer() {
     requests: [] as string[],
     isRevoked: false,
     withoutDrive: false,
+    withContacts: false,
     /** Earlier places in the list of changes are no longer known. */
     forgotten: 0,
     /** Answers the next request that contains `match` with this. */
@@ -80,7 +81,7 @@ export async function googleDriveServer() {
         if (values.has('refresh_token')) return state.isRevoked ? answer(400, { error: 'invalid_grant' }) : answer(200, { access_token: 'access', expires_in: 3600 });
         state.isRevoked = false;
         return answer(200, {
-          access_token: 'access', refresh_token: 'refresh', scope: `openid email${state.withoutDrive ? '' : ` ${SCOPE}`}`,
+          access_token: 'access', refresh_token: 'refresh', scope: `openid email${state.withoutDrive ? '' : ` ${SCOPE}`}${state.withContacts ? ' https://www.googleapis.com/auth/contacts' : ''}`,
           id_token: `x.${Buffer.from(JSON.stringify({ email: values.get('code') })).toString('base64url')}.x`,
         });
       }

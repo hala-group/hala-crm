@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Info,
   MessageSquare,
   MessageSquarePlus,
   MoreHorizontal,
@@ -46,6 +47,7 @@ import { useAuth } from '../../core/context/AuthContext';
 import { useDomains } from '../../core/context/DomainContext';
 import { useGeoLookup } from '../../core/context/GeoLookupContext';
 import { DomainChip } from '../domains/DomainChip';
+import { ServiceMessageModal, useExplainedServices } from '../domains/ServiceInfo';
 import { AiSuggestionBar } from './components/AiSuggestionBar';
 import { AssigneeModal } from './AssigneeModal';
 import { LeadFromConversationModal } from './LeadFromConversationModal';
@@ -221,6 +223,7 @@ export function InboxPage() {
   }>({ convId: null, count: 0, lastId: null });
   const scrollTimerRef = useRef<number | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [explainingFor, setExplainingFor] = useState<string | null>(null);
   const activeConversationRef = useRef<ConversationItem | null>(null);
 
   const showToast = (msg: string) => {
@@ -434,6 +437,7 @@ export function InboxPage() {
     () => conversations.find((c) => c.id === activeId) || null,
     [conversations, activeId],
   );
+  const explainedServices = useExplainedServices(activeConversation?.domainId);
 
   useEffect(() => {
     activeConversationRef.current = activeConversation;
@@ -1417,6 +1421,18 @@ export function InboxPage() {
                   onFile={(file) => void handleSendFile(file)}
                   onProblem={showToast}
                 />
+                {explainedServices.length > 0 && (
+                  <IconTooltipWrap label="شرح خدمة" placement="top">
+                    <Button
+                      variant="ghost"
+                      className="inbox-icon-btn"
+                      aria-label="إدراج شرح خدمة"
+                      onClick={() => setExplainingFor(activeConversation.id)}
+                    >
+                      <Info size={20} strokeWidth={1.85} />
+                    </Button>
+                  </IconTooltipWrap>
+                )}
                 <div className="inbox-composer-input-col">
                   <TextArea
                     ref={composerRef}
@@ -1499,6 +1515,18 @@ export function InboxPage() {
             );
             setAssigneeFor(null);
             showToast(assignee ? `مسؤول المحادثة الآن: ${assignee.name}` : 'أصبحت المحادثة بدون مسؤول');
+          }}
+        />
+      )}
+
+      {explainingFor && explainingFor === activeConversation?.id && (
+        <ServiceMessageModal
+          services={explainedServices}
+          onClose={() => setExplainingFor(null)}
+          onInsert={(text) => {
+            setDraft((typed) => (typed.trim() ? `${typed.trimEnd()}\n\n${text}` : text));
+            setExplainingFor(null);
+            composerRef.current?.focus();
           }}
         />
       )}

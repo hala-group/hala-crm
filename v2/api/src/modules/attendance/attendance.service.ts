@@ -5,6 +5,7 @@ import { DEFAULT_TIMEZONE, DEFAULT_WORK_DAYS, Tenant } from '../tenants/entities
 import { UserDevice, UserDeviceStatus } from '../user-devices/entities/user-device.entity';
 import { User, UserRole } from '../users/entities/user.entity';
 import { QueryAttendanceDto } from './dto/query-attendance.dto';
+import { companyRulesFor } from './working-hours';
 import * as ExcelJS from 'exceljs';
 
 export interface ShiftInfo {
@@ -200,8 +201,9 @@ export class AttendanceService {
     try {
       if (!user.tenant_id) return null;
 
-      const tenant = await this.tenantRepo.findOne({ where: { id: user.tenant_id } });
-      if (!tenant) return null;
+      const company = await this.tenantRepo.findOne({ where: { id: user.tenant_id } });
+      if (!company) return null;
+      const tenant = companyRulesFor(company, user);
 
       const now = new Date();
       const shiftInfo = this.resolveShiftInfo(tenant, now);
@@ -336,8 +338,9 @@ export class AttendanceService {
     try {
       if (!user.tenant_id) return { success: true, force_logout: false };
 
-      const tenant = await this.tenantRepo.findOne({ where: { id: user.tenant_id } });
-      if (!tenant) return { success: true, force_logout: false };
+      const company = await this.tenantRepo.findOne({ where: { id: user.tenant_id } });
+      if (!company) return { success: true, force_logout: false };
+      const tenant = companyRulesFor(company, user);
 
       const now = new Date();
 
@@ -512,7 +515,6 @@ export class AttendanceService {
     endDate: string,
     query: QueryAttendanceDto,
     scopedUserIds: string[],
-    currentShiftDate: string,
     now: Date,
   ) {
     const where: Where<AttendanceRecord> = {
@@ -538,9 +540,13 @@ export class AttendanceService {
       return !isExcluded;
     });
 
-    const evaluated = included.map((r) =>
-      this.evaluateRecordForPolicy(r, tenant, currentShiftDate, now),
-    );
+    /** The date of the present shift differs between someone who works by day and someone who works by night. */
+    const shiftDates = new Map<string, string>();
+    const evaluated = included.map((r) => {
+      const rules = companyRulesFor(tenant, r.user);
+      if (!shiftDates.has(r.user_id)) shiftDates.set(r.user_id, this.resolveShiftInfo(rules, now).shiftDate);
+      return this.evaluateRecordForPolicy(r, rules, shiftDates.get(r.user_id)!, now);
+    });
 
     const filtered =
       query.status && query.status !== 'all'
@@ -606,7 +612,6 @@ export class AttendanceService {
       endDate,
       query,
       scopedUserIds,
-      currentShift.shiftDate,
       now,
     );
 
@@ -627,7 +632,6 @@ export class AttendanceService {
         prevEnd,
         query,
         scopedUserIds,
-        currentShift.shiftDate,
         now,
       );
       if (prevRes.filtered.length > 0) {
@@ -698,6 +702,7 @@ export class AttendanceService {
       'المشرف المباشر',
       'تاريخ الوردية',
       'اليوم',
+      'الدوام',
       'وقت الحضور الفعلي',
       'وقت الانصراف (جهاز الشركة)',
       'جهاز الدخول',
@@ -753,6 +758,7 @@ export class AttendanceService {
         r.user?.supervisor?.name || '-',
         r.shift_date,
         r.day_name_ar || '',
+        `${r.shift_start_time} - ${r.shift_end_time}`,
         checkInFormatted,
         checkOutFormatted,
         deviceLabel,
@@ -763,7 +769,7 @@ export class AttendanceService {
 
       row.height = 22;
       row.eachCell((cell, colNumber) => {
-        cell.alignment = { horizontal: colNumber === 1 || colNumber === 8 ? 'right' : 'center', vertical: 'middle' };
+        cell.alignment = { horizontal: colNumber === 1 || colNumber === 9 ? 'right' : 'center', vertical: 'middle' };
         cell.border = {
           bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
         };
@@ -777,6 +783,7 @@ export class AttendanceService {
       { width: 20 },
       { width: 14 },
       { width: 12 },
+      { width: 15 },
       { width: 18 },
       { width: 22 },
       { width: 25 },

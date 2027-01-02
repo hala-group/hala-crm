@@ -13,7 +13,7 @@ import {
 } from '../modules/whatsapp/entities/whatsapp-engine.entities';
 import { EmailRepliesService } from './email/email-replies.service';
 import { EmailSyncService } from './email/email-sync.service';
-import { MailTransport } from './email/mail-transport';
+import { MailTransport } from '../modules/emails/mail-transport';
 import { EngineService } from './engine.service';
 import { EngineEvents } from './events.service';
 import { InboundService } from './inbound.service';

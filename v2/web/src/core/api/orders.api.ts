@@ -278,9 +278,19 @@ export async function addOrderPayment(
   await apiRequest(`/orders/${orderId}/payments`, { method: 'POST', body: JSON.stringify(dto) });
 }
 
+export interface InvoiceSenders {
+  mailboxes: { id: string; from_address: string; from_name: string | null }[];
+  /** The usual mailbox of the domain. */
+  default_id: string | null;
+  /** Whether the server itself can send when no mailbox is chosen. */
+  has_server: boolean;
+}
+
+export const getInvoiceSenders = (orderId: string) => apiRequest<InvoiceSenders>(`/orders/${orderId}/invoice-senders`);
+
 export async function sendOrderInvoiceEmail(
   orderId: string,
-  dto?: { recipientEmail?: string; customMessage?: string },
+  dto?: { recipientEmail?: string; customMessage?: string; mailbox_id?: string; client_id?: string },
 ): Promise<{ simulated: boolean; message: string }> {
   return apiRequest(`/orders/${orderId}/send-invoice-email`, {
     method: 'POST',

@@ -17,6 +17,7 @@ export enum AuditLogAction {
   EMAIL_SENT = 'EMAIL_SENT',
   DEVICE_AUTH = 'DEVICE_AUTH',
   EXPORT = 'EXPORT',
+  VIEW = 'VIEW',
 }
 
 @Entity('audit_logs')

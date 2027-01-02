@@ -4,10 +4,11 @@ import { openTestDatabase, type TestDatabase } from '../../../test/support/datab
 import type { NotificationsService } from '../notifications/notifications.service';
 import { UpdateTenantDto } from '../tenants/dto/update-tenant.dto';
 import { Tenant } from '../tenants/entities/tenant.entity';
+import { UpdateUserDto } from '../users/dto/update-user.dto';
 import { isOnline, User, UserRole } from '../users/entities/user.entity';
-import { UserDevice } from '../user-devices/entities/user-device.entity';
+import { UserDevice, UserDeviceStatus } from '../user-devices/entities/user-device.entity';
 import { AttendanceService } from './attendance.service';
-import { AttendanceRecord } from './entities/attendance-record.entity';
+import { AttendanceRecord, AttendanceStatus } from './entities/attendance-record.entity';
 import { PresenceService } from './presence.service';
 
 /** A Monday; Istanbul is three hours ahead of UTC. */
@@ -121,6 +122,59 @@ describe('presence', () => {
     expect(toldIn(id)).toEqual([]);
     await roundAt(at('02:00', '2026-11-17'));
     expect(toldIn(id)).toHaveLength(1);
+  });
+
+  it('follows the hours and days of an employee who has their own', async () => {
+    const { id, rep } = await company();
+    await db.user(id, { name: 'ليلى', created_at: at('00:00', '2026-11-01'), working_hours: { work_days: ['monday'], start_time: '22:00', end_time: '06:00' } });
+    await db.user(id, { name: 'علي', created_at: at('00:00', '2026-11-01'), working_hours: { work_days: ['sunday'], start_time: '09:00', end_time: '17:00' } });
+    await roundAt(at('12:00'));
+    expect(toldIn(id).map(({ reference_id }) => reference_id)).toEqual([rep.id]);
+    await roundAt(at('22:29'));
+    expect(toldIn(id)).toHaveLength(1);
+    // Still the shift of Monday, after midnight.
+    await roundAt(at('01:00', '2026-11-17'));
+    expect(toldIn(id).map(({ title }) => title)).toEqual(['موظف منقطع: سارة', 'موظف منقطع: ليلى']);
+    // Tuesday is not a day of hers.
+    await roundAt(at('23:00', '2026-11-17'));
+    expect(toldIn(id).filter(({ title }) => title.includes('ليلى'))).toHaveLength(1);
+  });
+
+  it('measures each employee by the hours that apply to them', async () => {
+    const { id, admin, rep } = await company();
+    const now = new Date();
+    const clock = (hours: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' })
+      .format(new Date(now.getTime() + hours * 3_600_000));
+    const own = await db.user(id, { working_hours: { work_days: ['monday'], start_time: clock(-1), end_time: clock(5) } });
+    const attendance = new AttendanceService(
+      db.repository(AttendanceRecord), db.repository(Tenant), db.repository(UserDevice), db.repository(User),
+    );
+    for (const user of [own, rep]) {
+      await db.repository(UserDevice).save(db.repository(UserDevice).create({
+        tenant_id: id, user_id: user.id, device_id: 'desk', device_name: 'Desk', is_company_device: true, status: UserDeviceStatus.APPROVED,
+      }));
+      await attendance.recordLogin(user, { device_id: 'desk' });
+    }
+    const records = await db.repository(AttendanceRecord).find({ where: { tenant_id: id } });
+    const of = (user: User) => records.find(({ user_id }) => user_id === user.id)!;
+    expect(of(own)).toMatchObject({ shift_start_time: clock(-1), shift_end_time: clock(5), status: AttendanceStatus.LATE });
+    expect(of(rep)).toMatchObject({ shift_start_time: '09:00', shift_end_time: '17:00' });
+
+    // A later change leaves the day as it was.
+    await db.repository(User).update({ id: own.id, tenant_id: id }, { working_hours: null });
+    const day = of(own).shift_date;
+    const report = await attendance.getAttendanceReport(id, { startDate: day, endDate: day, userId: own.id }, admin);
+    expect(report.records).toMatchObject([{ status: AttendanceStatus.LATE, shift_start_time: clock(-1) }]);
+  });
+
+  it('accepts only hours that make sense', async () => {
+    const wrong = async (working_hours: unknown) =>
+      (await validate(plainToInstance(UpdateUserDto, { working_hours }), { whitelist: true })).length > 0;
+    const hours = { work_days: ['monday'], start_time: '22:00', end_time: '07:00' };
+    expect(await Promise.all([undefined, null, hours].map(wrong))).toEqual([false, false, false]);
+    expect(await Promise.all([
+      { ...hours, work_days: [] }, { ...hours, work_days: ['someday'] }, { ...hours, start_time: '24:00' }, { ...hours, end_time: '' }, {},
+    ].map(wrong))).toEqual([true, true, true, true, true]);
   });
 
   it('follows the minutes that the company chose', async () => {

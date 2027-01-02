@@ -4,6 +4,7 @@ import { useDomains } from '../../../core/context/DomainContext';
 import { formatMoney, matchesSearch, SEARCH_FROM } from '../../../core/utils/format';
 import { lineOfService, lineTotal, servicesToAdd, validateLine, type LineDraft } from '../../../core/utils/order-wizard';
 import { Button, SearchField, TextField } from '../../../ui';
+import { ServiceInfoButton } from '../../domains/ServiceInfo';
 
 /** The services of an order: which ones, for how long, how many and for how much. */
 export function OrderLinesEditor({
@@ -44,18 +45,20 @@ export function OrderLinesEditor({
             {found.length === 0 && <span className="field-hint">لا توجد خدمة متاحة بهذا الاسم.</span>}
             <div className="choice-chips">
               {found.map((service) => (
-                <button
-                  key={service.id}
-                  type="button"
-                  className="choice-chip"
-                  onClick={() => {
-                    onChange([...lines, lineOfService(service, currency)]);
-                    setQuery('');
-                  }}
-                >
-                  <Plus size={13} strokeWidth={2.5} aria-hidden="true" />
-                  <span dir="auto">{service.name}</span>
-                </button>
+                <span key={service.id} className="service-choice">
+                  <button
+                    type="button"
+                    className="choice-chip"
+                    onClick={() => {
+                      onChange([...lines, lineOfService(service, currency)]);
+                      setQuery('');
+                    }}
+                  >
+                    <Plus size={13} strokeWidth={2.5} aria-hidden="true" />
+                    <span dir="auto">{service.name}</span>
+                  </button>
+                  <ServiceInfoButton serviceId={service.id} />
+                </span>
               ))}
             </div>
           </>
@@ -73,7 +76,10 @@ export function OrderLinesEditor({
         return (
           <div key={line.id ?? line.serviceId} className="order-line-card" role="group" aria-label={line.name}>
             <div className="order-line-head">
-              <span dir="auto">{line.name}</span>
+              <span className="service-choice">
+                <span dir="auto">{line.name}</span>
+                <ServiceInfoButton serviceId={line.serviceId} withLabel />
+              </span>
               <Button
                 variant="ghost"
                 size="sm"

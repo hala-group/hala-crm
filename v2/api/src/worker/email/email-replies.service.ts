@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import { InjectRepository, Repository, runAsSystem } from '../../database';
 import { EmailMailbox, EmailMessage } from '../../modules/emails/entities/email.entities';
-import { accessOf, UnreadablePasswordError } from './email-sync.service';
-import { mailErrorCode, MailTransport, NotSentError } from './mail-transport';
+import { mailErrorCode, MailTransport, NotSentError } from '../../modules/emails/mail-transport';
+import { accessOf, UnreadablePasswordError } from '../../modules/emails/mailbox-access';
 
 const RETRY_MS = 60_000;
 /** After this long the customer would be surprised by the reply. */

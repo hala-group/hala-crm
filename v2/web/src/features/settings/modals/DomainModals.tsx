@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DomainService, ServiceInput, ServiceType } from '../../../core/api/domains.api';
 import { useCompany } from '../../../core/context/CompanyContext';
+import { serviceLink } from '../../../core/utils/services';
 import { currencyOptions } from '../settings.constants';
 import { Alert, Button, Modal, Select, TextArea, TextField } from '../../../ui';
 
@@ -123,6 +124,7 @@ export function ServiceFormModal({
   const { currency: companyCurrency } = useCompany();
   const [currency, setCurrency] = useState(companyCurrency);
   const [description, setDescription] = useState('');
+  const [link, setLink] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -133,6 +135,7 @@ export function ServiceFormModal({
     setPrice(service?.default_price == null ? '' : String(service.default_price));
     setCurrency(service?.currency ?? companyCurrency);
     setDescription(service?.description ?? '');
+    setLink(service?.link ?? '');
     setFormError(null);
   }, [open, service, companyCurrency]);
 
@@ -144,6 +147,8 @@ export function ServiceFormModal({
       return setFormError('مدة الخدمة المتجددة مطلوبة، من شهر إلى 120 شهراً');
     }
     if (amount !== null && !(amount >= 0)) return setFormError('السعر غير صحيح');
+    const page = link.trim() ? serviceLink(link) : null;
+    if (link.trim() && !page) return setFormError('لينك الخدمة غير صحيح. مثال: https://example.com/service');
     setFormError(null);
     onSave({
       name: name.trim(),
@@ -152,6 +157,7 @@ export function ServiceFormModal({
       default_price: amount,
       currency: amount === null ? null : currency,
       description: description.trim() || null,
+      link: page,
     });
   };
 
@@ -227,11 +233,22 @@ export function ServiceFormModal({
           />
         </div>
         <TextArea
-          label="الوصف (اختياري)"
-          rows={2}
-          maxLength={1000}
+          label="شرح الخدمة (اختياري)"
+          description="يظهر للموظفين عند اختيار الخدمة، ويمكنهم إرساله للعميل."
+          rows={5}
+          maxLength={4000}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
+        />
+        <TextField
+          label="لينك الخدمة (اختياري)"
+          type="text"
+          inputMode="url"
+          dir="ltr"
+          placeholder="https://"
+          maxLength={500}
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
         />
       </form>
     </Modal>
