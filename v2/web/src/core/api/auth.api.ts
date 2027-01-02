@@ -25,6 +25,11 @@ export interface LoginResponse {
   device_id?: string;
 }
 
+/** The role as it is now; the one from the sign-in may be out of date. */
+export async function getCurrentRole(): Promise<string> {
+  return (await apiRequest<{ role: string }>('/auth/me')).role;
+}
+
 export function loginRequest(credentials: LoginRequest): Promise<LoginResponse> {
   return apiRequest<LoginResponse>('/auth/login', {
     method: 'POST',

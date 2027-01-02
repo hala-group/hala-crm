@@ -67,7 +67,8 @@ interface OrderDraft {
   notes: string;
 }
 
-const DRAFT_STORAGE_KEY = 'hala_order_wizard_draft_v2';
+/** One draft for each user: several people may use the same browser. */
+const draftKey = (userId = '') => `hala_order_wizard_draft_v2:${userId}`;
 
 const STEPS = [
   { num: 1, label: 'بيانات العميل' },
@@ -106,9 +107,9 @@ const emptyDraft = (country: string): OrderDraft => ({
   notes: '',
 });
 
-function readSavedDraft(): { step: Step; domainId: string; draft: Partial<OrderDraft> } | null {
+function readSavedDraft(userId?: string): { step: Step; domainId: string; draft: Partial<OrderDraft> } | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || 'null');
+    const saved = JSON.parse(localStorage.getItem(draftKey(userId)) || 'null');
     if (!saved || typeof saved.draft !== 'object') return null;
     return { step: [1, 2, 3, 4].includes(saved.step) ? saved.step : 1, domainId: String(saved.domainId || ''), draft: saved.draft };
   } catch {
@@ -116,9 +117,9 @@ function readSavedDraft(): { step: Step; domainId: string; draft: Partial<OrderD
   }
 }
 
-function removeSavedDraft(): void {
+function removeSavedDraft(userId?: string): void {
   try {
-    localStorage.removeItem(DRAFT_STORAGE_KEY);
+    localStorage.removeItem(draftKey(userId));
   } catch {
     // Nothing was stored then.
   }
@@ -164,7 +165,7 @@ export function OrderWizardPage() {
   const sourceId = editOrderId ?? renewOrderId ?? leadId;
 
   const initial = useMemo(
-    () => (sourceId || searchParams.get('phone') || searchParams.get('name') ? null : readSavedDraft()),
+    () => (sourceId || searchParams.get('phone') || searchParams.get('name') ? null : readSavedDraft(user?.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
@@ -303,15 +304,15 @@ export function OrderWizardPage() {
   useEffect(() => {
     if (sourceId || !changed) return;
     try {
-      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ step, domainId, draft }));
+      localStorage.setItem(draftKey(user?.id), JSON.stringify({ step, domainId, draft }));
       setDraftSaved(true);
     } catch {
       // The draft then lasts until the page is closed.
     }
-  }, [sourceId, changed, step, domainId, draft]);
+  }, [sourceId, changed, step, domainId, draft, user?.id]);
 
   const leave = (target = editOrderId ? `/orders/${editOrderId}` : '/orders') => {
-    if (!sourceId) removeSavedDraft();
+    if (!sourceId) removeSavedDraft(user?.id);
     navigate(target);
   };
 

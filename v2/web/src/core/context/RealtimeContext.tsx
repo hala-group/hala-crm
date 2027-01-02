@@ -78,7 +78,7 @@ function showBrowserNotification(
 }
 
 export function RealtimeProvider({ children }: { children: ReactNode }) {
-  const { isLoggedIn, token, user, logout } = useAuth();
+  const { isLoggedIn, token, user, logout, refreshRole } = useAuth();
   const { refresh: refreshNotifications } = useNotifications();
   const { load: loadDomains } = useDomains();
   const navigate = useNavigate();
@@ -192,7 +192,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         void loadDomains(wasConnected);
         wasConnected = true;
       });
-      socket.on('access_changed', () => void loadDomains(true));
+      socket.on('access_changed', () => {
+        void refreshRole();
+        void loadDomains(true);
+      });
       socket.on('disconnect', () => setSocketConnected(false));
       socket.on('connect_error', () => setSocketConnected(false));
 
@@ -274,7 +277,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       }
       setSocketConnected(false);
     };
-  }, [isLoggedIn, loadDomains, refreshNotifications, token, user?.id, user?.role]);
+  }, [isLoggedIn, loadDomains, refreshNotifications, refreshRole, token, user?.id, user?.role]);
 
   const dismissLeadReminder = useCallback(() => {
     setActiveLeadReminder(null);

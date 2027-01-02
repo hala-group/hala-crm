@@ -7,9 +7,7 @@ export type TeamMessageType = 'text' | 'image' | 'file' | 'audio';
 export interface TeamMember {
   id: string;
   name: string;
-  email: string;
   role: TeamRole;
-  phone?: string;
   isOnline: boolean;
   lastSeenAt?: string | null;
 }
@@ -70,9 +68,7 @@ function normalizeTeamMember(raw: unknown): TeamMember {
   return {
     id: String(m.id || ''),
     name: String(m.name || 'عضو فريق'),
-    email: String(m.email || ''),
     role: ((m.role as TeamRole) || 'sales_rep'),
-    phone: m.phone ? String(m.phone) : undefined,
     isOnline: Boolean(m.isOnline ?? m.is_online),
     lastSeenAt: (m.lastSeenAt ?? m.last_seen_at ?? null) as string | null,
   };

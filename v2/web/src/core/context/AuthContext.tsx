@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { AuthUser } from '../api/auth.api';
-import { setUnauthorizedHandler } from '../api/client';
+import { getCurrentRole, type AuthUser } from '../api/auth.api';
+import { getStoredToken, setUnauthorizedHandler } from '../api/client';
 
 const TOKEN_KEY = 'hala_token';
 const USER_KEY = 'hala_user';
@@ -12,6 +12,7 @@ interface AuthContextValue {
   tenantId: string | null;
   loginSuccess: (token: string, user: AuthUser) => void;
   logout: () => void;
+  refreshRole: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -50,6 +51,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(logout);
   }, [logout]);
 
+  const refreshRole = useCallback(async () => {
+    const asked = getStoredToken();
+    if (!asked) return;
+    const role = await getCurrentRole().catch(() => null);
+    // Someone else may have signed in meanwhile.
+    if (!role || getStoredToken() !== asked) return;
+    setUser((current) => {
+      if (!current || current.role === role) return current;
+      const next = { ...current, role };
+      localStorage.setItem(USER_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  useEffect(() => void refreshRole(), [refreshRole]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       isLoggedIn: Boolean(token),
@@ -58,8 +75,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tenantId: user?.tenant_id ?? null,
       loginSuccess,
       logout,
+      refreshRole,
     }),
-    [token, user, loginSuccess, logout]
+    [token, user, loginSuccess, logout, refreshRole]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

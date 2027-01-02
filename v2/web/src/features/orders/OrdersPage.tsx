@@ -372,7 +372,7 @@ export function OrdersPage() {
 
         <div className="page-actions-group">
           <ActionMenu
-            label="تصدير / استيراد"
+            label={canManageHistorical ? 'تصدير / استيراد' : 'تصدير'}
             icon={<Download size={14} />}
             items={toolItems}
           />
@@ -504,7 +504,7 @@ export function OrdersPage() {
             <p className="orders-empty-sub">
               {hasActiveFilters
                 ? 'جرّب تغيير كلمات البحث أو إعادة تعيين التصفية لعرض جميع الطلبات.'
-                : 'ابدأ بإضافة أول طلب أو استيراد الطلبات السابقة.'}
+                : canManageHistorical ? 'ابدأ بإضافة أول طلب أو استيراد الطلبات السابقة.' : 'ابدأ بإضافة أول طلب.'}
             </p>
             {hasActiveFilters ? (
               <Button variant="secondary" size="sm" onClick={resetAllFilters}>

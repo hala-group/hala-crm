@@ -42,7 +42,6 @@ export function NewTeamChatModal({
     return members.filter(
       (m) =>
         m.name.toLowerCase().includes(q) ||
-        m.email.toLowerCase().includes(q) ||
         getTeamRoleLabel(m.role).toLowerCase().includes(q),
     );
   }, [members, query]);

@@ -7,6 +7,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
+import { useAuth } from '../../core/context/AuthContext';
 import { useNotifications } from '../../core/context/NotificationsContext';
 import {
   CATEGORY_AR_LABELS,
@@ -14,6 +15,7 @@ import {
   type NotificationCategory,
   type NotificationItem,
 } from '../../core/utils/notifications';
+import { isAdminRole } from '../../core/utils/permissions';
 import { Button } from '../../ui';
 import {
   NotificationCategoryIcon,
@@ -34,6 +36,7 @@ const CATEGORY_CHIPS: { value: CategoryFilter; label: string }[] = [
 
 export function NotificationsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { items, loading, error, unreadCount, refresh, markRead, markAllRead } =
     useNotifications();
 
@@ -96,10 +99,12 @@ export function NotificationsPage() {
         <h1 className="page-title">الإشعارات</h1>
 
         <div className="notif-page-header-actions">
-          <Link to="/settings" className="notif-prefs-link">
-            <SlidersHorizontal size={14} strokeWidth={1.8} />
-            <span>تفضيلات الإشعارات</span>
-          </Link>
+          {isAdminRole(user?.role) && (
+            <Link to="/settings?tab=company" className="notif-prefs-link">
+              <SlidersHorizontal size={14} strokeWidth={1.8} />
+              <span>تفضيلات الإشعارات</span>
+            </Link>
+          )}
 
           <Button
             variant="secondary"

@@ -1,11 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository, Repository, Where } from '../../database';
+import { In, InjectRepository, Not, Repository, Where } from '../../database';
 import { Notification, NotificationStatus } from './entities/notification.entity';
 import { DeviceToken } from './entities/device-token.entity';
 import { CreateNotificationDto } from './dto/create-notification.dto';
 import { SearchNotificationsDto } from './dto/search-notifications.dto';
 import { RegisterDeviceTokenDto } from './dto/register-device-token.dto';
 import { FcmService } from './fcm.service';
+import { SessionUser } from '../session/session.service';
+import { UserRole } from '../users/entities/user.entity';
+
+/** Notices about other employees. Someone who is no longer an administrator does not see those received before. */
+const ADMIN_REFERENCES = ['absence', 'device_request'];
 
 @Injectable()
 export class NotificationsService {
@@ -39,8 +44,9 @@ export class NotificationsService {
     return saved;
   }
 
-  async findForUser(tenantId: string, userId: string, searchDto: SearchNotificationsDto): Promise<Notification[]> {
-    const where: Where<Notification> = { tenant_id: tenantId, user_id: userId };
+  async findForUser(tenantId: string, user: Pick<SessionUser, 'id' | 'role'>, searchDto: SearchNotificationsDto): Promise<Notification[]> {
+    const where: Where<Notification> = { tenant_id: tenantId, user_id: user.id };
+    if (user.role !== UserRole.ADMIN) where.reference_type = Not(In(ADMIN_REFERENCES));
     if (searchDto.status) where.status = searchDto.status;
     if (searchDto.category) where.category = searchDto.category;
 

@@ -263,6 +263,8 @@ export function resolveNotificationTargetUrl(
   if (refType === 'lead_batch') return '/leads';
   if (refType === 'task') return '/tasks';
   if (refType === 'absence') return '/settings?tab=team';
+  if (refType === 'device_request') return '/settings?tab=devices';
+  if (refType === 'user_device') return '/notifications';
 
   if (refType === 'order') {
     return refId ? `/orders/${encodeURIComponent(refId)}` : '/orders';

@@ -379,7 +379,7 @@ export class UserDevicesService {
           description: `طلب الموظف ${user.name} تسجيل الدخول من جهاز جديد (${device.device_name} - ${device.browser || ''} / ${device.os || ''}).`,
           category: NotificationCategory.SYSTEM,
           is_important: true,
-          reference_type: 'user_device',
+          reference_type: 'device_request',
           reference_id: device.id,
         });
       }

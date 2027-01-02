@@ -9,6 +9,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useAuth } from '../../core/context/AuthContext';
 import { useDomains } from '../../core/context/DomainContext';
 import { getConversations, type ConversationItem } from '../../core/api/inbox.api';
 import { getLeads, type LeadItem } from '../../core/api/leads.api';
@@ -26,7 +27,8 @@ interface FlatResult {
   url: string;
 }
 
-const RECENT_STORAGE_KEY = 'hala_recent_searches';
+/** One list for each user: several people may use the same browser. */
+const recentKey = (userId = '') => `hala_recent_searches:${userId}`;
 const MAX_RECENT = 5;
 
 const QUICK_FILTERS: Array<{
@@ -40,9 +42,9 @@ const QUICK_FILTERS: Array<{
   { id: 'inbox', label: 'محادثات', route: '/inbox', icon: MessageSquare },
 ];
 
-function readRecentSearches(): string[] {
+function readRecentSearches(userId?: string): string[] {
   try {
-    const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+    const raw = localStorage.getItem(recentKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
@@ -53,9 +55,9 @@ function readRecentSearches(): string[] {
   }
 }
 
-function writeRecentSearches(items: string[]) {
+function writeRecentSearches(userId: string | undefined, items: string[]) {
   try {
-    localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(items.slice(0, MAX_RECENT)));
+    localStorage.setItem(recentKey(userId), JSON.stringify(items.slice(0, MAX_RECENT)));
   } catch {
     // ignore storage errors
   }
@@ -81,9 +83,10 @@ export function GlobalSearch() {
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const userId = useAuth().user?.id;
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('all');
-  const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches(userId));
 
   const [loading, setLoading] = useState(false);
   const [leads, setLeads] = useState<LeadItem[]>([]);
@@ -98,23 +101,23 @@ export function GlobalSearch() {
     if (clean.length < 2) return;
     setRecentSearches((prev) => {
       const next = [clean, ...prev.filter((item) => item !== clean)].slice(0, MAX_RECENT);
-      writeRecentSearches(next);
+      writeRecentSearches(userId, next);
       return next;
     });
-  }, []);
+  }, [userId]);
 
   const removeRecentSearch = useCallback((term: string) => {
     setRecentSearches((prev) => {
       const next = prev.filter((item) => item !== term);
-      writeRecentSearches(next);
+      writeRecentSearches(userId, next);
       return next;
     });
-  }, []);
+  }, [userId]);
 
   const clearRecentSearches = useCallback(() => {
     setRecentSearches([]);
-    writeRecentSearches([]);
-  }, []);
+    writeRecentSearches(userId, []);
+  }, [userId]);
 
   const closeAll = useCallback(() => {
     setDesktopOpen(false);

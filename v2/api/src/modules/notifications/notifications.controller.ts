@@ -6,6 +6,7 @@ import { RegisterDeviceTokenDto } from './dto/register-device-token.dto';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { SessionUser } from '../session/session.service';
 
 @ApiTags('notifications')
 @ApiBearerAuth()
@@ -19,12 +20,10 @@ export class NotificationsController {
   @ApiResponse({ status: 200, description: 'List of notifications' })
   findForUser(
     @TenantId() tenantId: string,
-    @CurrentUser() user: any,
-    @Query('user_id') queryUserId: string,
+    @CurrentUser() user: SessionUser,
     @Query() searchDto: SearchNotificationsDto,
   ) {
-    const userId = user?.id || queryUserId;
-    return this.notificationsService.findForUser(tenantId, userId, searchDto);
+    return this.notificationsService.findForUser(tenantId, user, searchDto);
   }
 
   @Patch(':id/read')

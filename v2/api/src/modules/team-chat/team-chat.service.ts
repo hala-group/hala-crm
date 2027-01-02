@@ -139,9 +139,7 @@ export class TeamChatService {
           ? {
               id: otherUser.id,
               name: otherUser.name,
-              email: otherUser.email,
               role: otherUser.role,
-              phone: otherUser.phone,
               isOnline: this.gateway.isUserOnline(otherUser.id) || isOnline(otherUser),
               lastSeenAt: otherUser.last_seen_at,
             }
@@ -278,9 +276,7 @@ export class TeamChatService {
         ? {
             id: otherUser.id,
             name: otherUser.name,
-            email: otherUser.email,
             role: otherUser.role,
-            phone: otherUser.phone,
             isOnline: this.gateway.isUserOnline(otherUser.id) || isOnline(otherUser),
             lastSeenAt: otherUser.last_seen_at,
           }
@@ -578,9 +574,7 @@ export class TeamChatService {
       select: {
         id: true,
         name: true,
-        email: true,
         role: true,
-        phone: true,
         last_seen_at: true,
       },
       order: { name: 'ASC' },
@@ -591,9 +585,7 @@ export class TeamChatService {
       .map((u) => ({
         id: u.id,
         name: u.name,
-        email: u.email,
         role: u.role,
-        phone: u.phone,
         isOnline: this.gateway.isUserOnline(u.id) || isOnline(u),
         lastSeenAt: u.last_seen_at,
       }));

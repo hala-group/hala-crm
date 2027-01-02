@@ -160,4 +160,11 @@ describe('groupNotifications', () => {
     assert.equal(item.isActionable, true);
     assert.equal(item.secondaryText, 'آخر ظهور الساعة 10:00 أثناء الدوام');
   });
+
+  it('opens the devices for a request, and nothing else for the answer to it', () => {
+    const target = (reference_type: string) =>
+      mapRawNotification({ id: 'd-1', title: 'جهاز', category: 'system', reference_type, reference_id: 'device-1' }).targetUrl;
+    assert.equal(target('device_request'), '/settings?tab=devices');
+    assert.equal(target('user_device'), '/notifications');
+  });
 });

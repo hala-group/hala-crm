@@ -81,7 +81,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isLoggedIn, refresh]);
+    // Another role sees other notifications.
+  }, [isLoggedIn, refresh, user?.role]);
 
   const markRead = useCallback(async (id: string) => {
     setItems((prev) =>

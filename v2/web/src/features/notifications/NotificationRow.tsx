@@ -107,17 +107,19 @@ export function NotificationRow({
       {/* Actions */}
       {variant === 'full' ? (
         <div className="notif-row-actions">
-          <button
-            type="button"
-            className="notif-action-link"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpen(item);
-            }}
-          >
-            <ArrowUpLeft size={13} strokeWidth={1.8} />
-            <span>فتح العميل</span>
-          </button>
+          {item.targetUrl !== '/notifications' && (
+            <button
+              type="button"
+              className="notif-action-link"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen(item);
+              }}
+            >
+              <ArrowUpLeft size={13} strokeWidth={1.8} />
+              <span>{item.targetUrl.startsWith('/leads') ? 'فتح العميل' : 'فتح'}</span>
+            </button>
+          )}
           {isUnread && (
             <button
               type="button"
