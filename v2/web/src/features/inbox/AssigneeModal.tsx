@@ -70,7 +70,7 @@ export function AssigneeModal({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {error && <Alert tone="critical">{error}</Alert>}
         {choices && !choices.can_change ? (
-          <Alert tone="info">المسؤول الحالي هو {assigneeName || 'موظف آخر'}، ويغيّره هو أو مشرفه أو مدير النظام.</Alert>
+          <Alert tone="info">المسؤول الحالي هو {assigneeName || 'موظف آخر'}، ويغيّره هو أو مدير النظام.</Alert>
         ) : (
           <Select
             label="الموظف المسؤول"

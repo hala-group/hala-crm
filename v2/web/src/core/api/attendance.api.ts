@@ -33,10 +33,6 @@ export interface AttendanceRecordItem {
     role: string;
     phone?: string;
     is_test_account?: boolean;
-    supervisor?: {
-      id: string;
-      name: string;
-    };
   };
 }
 
@@ -77,7 +73,6 @@ export interface AttendanceReportFilters {
   startDate?: string;
   endDate?: string;
   userId?: string;
-  supervisorId?: string;
   status?: string;
   excludeAdminsAndTest?: boolean;
 }
@@ -88,7 +83,6 @@ function buildAttendanceParams(filters?: AttendanceReportFilters): Record<string
     startDate: filters.startDate || undefined,
     endDate: filters.endDate || undefined,
     userId: filters.userId || undefined,
-    supervisorId: filters.supervisorId || undefined,
     status: filters.status && filters.status !== 'all' ? filters.status : undefined,
     excludeAdminsAndTest: filters.excludeAdminsAndTest === false ? 'false' : 'true',
   };

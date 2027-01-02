@@ -31,7 +31,7 @@ export class LeadDistributionsController {
   ) {}
 
   @Get('current')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP)
+  @Roles(UserRole.ADMIN, UserRole.SALES_REP)
   @ApiOperation({ summary: 'The current batch of the signed-in employee. Opens the next one when the last has all its feedback' })
   @ApiResponse({ status: 200, description: 'The leads that still need feedback, and the progress' })
   current(@TenantId() tenantId: string, @CurrentUser() user: SessionUser) {

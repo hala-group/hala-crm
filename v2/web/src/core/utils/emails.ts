@@ -37,6 +37,15 @@ export function mailboxStatus({ is_active, error, synced_at }: Pick<Mailbox, 'is
   return synced_at ? { label: 'متصل', tone: 'positive' } : { label: 'في انتظار أول قراءة', tone: 'warning' };
 }
 
+/** Who uses a mailbox, in words. */
+export function mailboxUsers(user_ids: string[] | null): string {
+  if (!user_ids) return 'كل موظفي المجال';
+  const count = user_ids.length;
+  if (count === 0) return 'مدير النظام فقط';
+  if (count <= 2) return count === 1 ? 'موظف واحد' : 'موظفان';
+  return count <= 10 ? `${count} موظفين` : `${count} موظفاً`;
+}
+
 export function fileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;

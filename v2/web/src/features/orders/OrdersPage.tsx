@@ -97,8 +97,7 @@ export function OrdersPage() {
   const { user } = useAuth();
   const { version: domainVersion } = useDomains();
   const role = (user?.role || '').toLowerCase();
-  const canCreateOrder = role !== 'tech_support';
-  const canManageHistorical = role === 'admin' || role === 'sales_supervisor';
+  const canManageHistorical = role === 'admin';
 
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -511,16 +510,14 @@ export function OrdersPage() {
                 إعادة تعيين التصفية
               </Button>
             ) : (
-              canCreateOrder && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={<Plus size={14} />}
-                  onClick={() => navigate('/orders/new')}
-                >
-                  إنشاء طلب جديد
-                </Button>
-              )
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus size={14} />}
+                onClick={() => navigate('/orders/new')}
+              >
+                إنشاء طلب جديد
+              </Button>
             )}
           </div>
         ) : (
@@ -760,7 +757,7 @@ export function OrdersPage() {
                               <MessageCircle size={15} strokeWidth={1.85} />
                             </a>
                           )}
-                          {canCreateOrder && order.renewal && (
+                          {order.renewal && (
                             <button
                               type="button"
                               className="orders-row-icon-btn"

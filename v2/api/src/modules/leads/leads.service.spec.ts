@@ -254,8 +254,8 @@ describe('lead lists on a real database', () => {
   });
 
   it('shows each role its leads, with notes in order', async () => {
-    const supervisor = await db.user(tenantId, { role: UserRole.SALES_SUPERVISOR });
-    const member = await db.user(tenantId, { supervisor_id: supervisor.id });
+    const boss = await db.user(tenantId, { role: UserRole.ADMIN });
+    const member = await db.user(tenantId);
     const stranger = await db.user(tenantId);
     const customer = await db.customer(tenantId, { name: 'Lina', city: 'Warren' });
     const lead = await db.lead(tenantId, customer.id, { assigned_to: member.id, source: 'member' });
@@ -269,8 +269,8 @@ describe('lead lists on a real database', () => {
     const sources = async (user?: User, query = {}) => (await list(user, query)).map((item) => item.source);
     expect(await sources()).toEqual(['member', 'stranger', 'nobody']);
     expect(await sources(member)).toEqual(['member']);
-    expect(await sources(supervisor)).toEqual(['member']);
-    expect(await sources(supervisor, { assigned_to: stranger.id })).toEqual([]);
+    expect(await sources(boss)).toEqual(['member', 'stranger', 'nobody']);
+    expect(await sources(boss, { assigned_to: stranger.id })).toEqual(['stranger']);
     expect(await sources(undefined, { assigned_to: 'unassigned' })).toEqual(['nobody']);
     expect(await sources(undefined, { stage: LeadStage.CLOSED })).toEqual(['nobody']);
 

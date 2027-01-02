@@ -39,8 +39,10 @@ const isObjectId = (value: unknown) =>
   value instanceof Types.ObjectId || (typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value));
 
 function condition(schema: Schema, path: string, value: unknown): unknown {
-  const type = schema.path(path);
-  if (!type) throw new Error(`Unknown field in query: ${path}`);
+  const field = schema.path(path);
+  if (!field) throw new Error(`Unknown field in query: ${path}`);
+  // A list is compared by what is in it, never as a whole.
+  const type = field instanceof Schema.Types.Array ? field.embeddedSchemaType : field;
   if (value === undefined) throw new Error(`The query has no value for "${path}"`);
 
   const isId = type instanceof Schema.Types.ObjectId;

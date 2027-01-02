@@ -646,7 +646,6 @@ export function LeadsPage() {
         onClose={() => setSelectedId(null)}
         onUpdated={loadLeads}
         onRecordContact={() => setContactId(selectedId)}
-        canOrder={user?.role !== 'tech_support'}
       />
 
       <ContactOutcomeModal

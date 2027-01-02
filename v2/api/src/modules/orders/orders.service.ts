@@ -72,28 +72,17 @@ export class OrdersService {
     return (user?.role || '').toLowerCase() === role;
   }
 
-  private async getSupervisedTeamUserIds(tenantId: string, supervisorId: string): Promise<string[]> {
-    const team = await this.userRepository.find({
-      where: { tenant_id: tenantId, supervisor_id: supervisorId },
-      select: { id: true },
-    });
-    return [supervisorId, ...team.map((m) => m.id)];
-  }
-
   /** Which orders a user may see within their domains. */
-  private async visibility(tenantId: string, user?: any): Promise<Where<Order>[]> {
+  private visibility(user?: any): Where<Order>[] {
     const userId = this.getUserId(user);
-    if (!userId) return [];
-    if (this.hasRole(user, UserRole.SALES_REP)) return [{ or: [{ assigned_to: userId }, { fetched_by_user_id: userId }] }];
-    if (!this.hasRole(user, UserRole.SALES_SUPERVISOR)) return [];
-    const team = In(await this.getSupervisedTeamUserIds(tenantId, userId));
-    return [{ or: [{ assigned_to: team }, { fetched_by_user_id: team }] }];
+    if (!userId || !this.hasRole(user, UserRole.SALES_REP)) return [];
+    return [{ or: [{ assigned_to: userId }, { fetched_by_user_id: userId }] }];
   }
 
   /** The IDs of these orders, for lists of records that belong to orders. */
   async visibleIds(tenantId: string, user?: any): Promise<string[]> {
     const orders = await this.orderRepository.find({
-      where: { tenant_id: tenantId, and: await this.visibility(tenantId, user) },
+      where: { tenant_id: tenantId, and: this.visibility(user) },
       select: { id: true },
     });
     return orders.map(({ id }) => id);
@@ -105,7 +94,7 @@ export class OrdersService {
     const owner = await runAsSystem(() => this.orderRepository.findOne({ where: { payment_proof_url } }));
     if (!owner) return;
     const visible = await this.orderRepository.count({
-      where: { id: owner.id, tenant_id: tenantId, and: await this.visibility(tenantId, user) },
+      where: { id: owner.id, tenant_id: tenantId, and: this.visibility(user) },
     });
     if (!visible) throw new NotFoundException('ملف إثبات الدفع غير موجود');
   }
@@ -116,11 +105,6 @@ export class OrdersService {
   ): Promise<string | null> {
     const userId = this.getUserId(user);
     if (this.hasRole(user, UserRole.SALES_REP)) return userId;
-    if (this.hasRole(user, UserRole.SALES_SUPERVISOR) && userId) {
-      if (asked && !(await this.getSupervisedTeamUserIds(tenantId, userId)).includes(asked))
-        throw new BadRequestException('لا يمكنك إسناد الطلب إلا لنفسك أو لأحد موظفي فريقك');
-      return asked ?? userId;
-    }
     if (asked) return asked;
     const owner = lead?.assigned_to;
     if (owner && (await this.domainsService.membersAmong(tenantId, domainId, [owner])).has(owner)) return owner;
@@ -217,7 +201,7 @@ export class OrdersService {
     const email = created.customer?.email?.trim();
     // An order is not lost because its e-mail cannot be sent.
     if (!isHistorical && email?.includes('@'))
-      void this.sendInvoiceEmail(tenantId, order.id, { recipientEmail: email }, user).catch(() => undefined);
+      void this.sendInvoiceEmail(tenantId, order.id, { recipientEmail: email }, user, true).catch(() => undefined);
     return created;
   }
 
@@ -264,7 +248,7 @@ export class OrdersService {
 
   async search(tenantId: string, searchDto: SearchOrdersDto, user?: any): Promise<Order[]> {
     void this.checkAndSyncExpiryReminders(tenantId);
-    const conditions = await this.visibility(tenantId, user);
+    const conditions = this.visibility(user);
 
     if (searchDto.status) conditions.push({ status: searchDto.status });
     if (searchDto.customer_id) conditions.push({ customer_id: searchDto.customer_id });
@@ -301,12 +285,8 @@ export class OrdersService {
     if (!order) throw new NotFoundException('الطلب غير موجود');
 
     const userId = this.getUserId(user);
-    const limited = this.hasRole(user, UserRole.SALES_REP) || this.hasRole(user, UserRole.SALES_SUPERVISOR);
-    if (limited && userId) {
-      const own = this.hasRole(user, UserRole.SALES_REP) ? [userId] : await this.getSupervisedTeamUserIds(tenantId, userId);
-      if (![order.assigned_to, order.fetched_by_user_id].some((id) => id && own.includes(id)))
-        throw new ForbiddenException('ليس لديك صلاحية للوصول إلى هذا الطلب');
-    }
+    if (userId && this.hasRole(user, UserRole.SALES_REP) && ![order.assigned_to, order.fetched_by_user_id].includes(userId))
+      throw new ForbiddenException('ليس لديك صلاحية للوصول إلى هذا الطلب');
     return order;
   }
 
@@ -362,10 +342,6 @@ export class OrdersService {
       if (fields.assigned_to && fields.assigned_to !== userId) throw new ForbiddenException('لا يمكنك نقل الطلب إلى موظف آخر');
       delete fields.fetched_by_user_id;
       delete fields.closed_by_user_id;
-    }
-    if (fields.assigned_to && this.hasRole(user, UserRole.SALES_SUPERVISOR) && userId) {
-      const team = await this.getSupervisedTeamUserIds(order.tenant_id, userId);
-      if (!team.includes(fields.assigned_to)) throw new ForbiddenException('لا يمكنك إسناد الطلب إلا لأحد موظفي فريقك فقط');
     }
     for (const id of [fields.assigned_to, fields.fetched_by_user_id, fields.closed_by_user_id])
       if (id && !(await this.userRepository.findOne({ where: { id, tenant_id: order.tenant_id } })))
@@ -532,18 +508,21 @@ export class OrdersService {
   async invoiceSenders(tenantId: string, orderId: string, user?: any): Promise<InvoiceSenders> {
     const order = await this.findOne(tenantId, orderId, user);
     const domain = await this.domainsService.forInvoice(tenantId, order.domain_id);
-    return this.mailService.senders(tenantId, domain, this.hasRole(user, UserRole.ADMIN));
+    return this.mailService.senders(tenantId, domain, user);
   }
 
+  /** An invoice that leaves by itself goes from the usual mailbox of the domain, whoever made the order. */
   async sendInvoiceEmail(
-    tenantId: string, orderId: string, dto: SendInvoiceEmailDto, user?: any,
+    tenantId: string, orderId: string, dto: SendInvoiceEmailDto, user?: any, isAutomatic = false,
   ): Promise<{ success: boolean; simulated: boolean; recipient: string; message: string }> {
     const order = await this.findOne(tenantId, orderId, user);
     const recipient = dto.recipientEmail?.trim() || order.customer?.email?.trim();
     if (!recipient?.includes('@'))
       throw new BadRequestException('لا يوجد بريد إلكتروني صالح للعميل. يرجى إدخال بريد المستلم.');
 
-    const { mailboxes, default_id } = await this.invoiceSenders(tenantId, orderId, user);
+    const { mailboxes, default_id } = await this.mailService.senders(
+      tenantId, await this.domainsService.forInvoice(tenantId, order.domain_id), isAutomatic ? undefined : user,
+    );
     const mailboxId = dto.mailbox_id ?? default_id;
     if (mailboxId && !mailboxes.some(({ id }) => id === mailboxId)) throw new BadRequestException('صندوق البريد المحدد غير متاح لك أو متوقف');
     const { simulated } = await this.mailService.sendInvoice(recipient, await this.invoice(order), dto.customMessage, mailboxId ? {

@@ -60,7 +60,6 @@ export interface LeadDetailModalProps {
   onClose: () => void;
   onUpdated: () => Promise<void> | void;
   onRecordContact: () => void;
-  canOrder: boolean;
 }
 
 export function LeadDetailModal({
@@ -69,7 +68,6 @@ export function LeadDetailModal({
   onClose,
   onUpdated,
   onRecordContact,
-  canOrder,
 }: LeadDetailModalProps) {
   const navigate = useNavigate();
   const { country: home, timezone: companyTimezone } = useCompany();
@@ -368,16 +366,14 @@ export function LeadDetailModal({
                 <Button variant="secondary" size="sm" onClick={() => setEmailsOpen(true)} icon={<Mail size={14} />}>
                   البريد
                 </Button>
-                {canOrder && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => navigate(`/orders/new?leadId=${lead.id}`)}
-                    icon={<ReceiptText size={14} />}
-                  >
-                    إنشاء طلب
-                  </Button>
-                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate(`/orders/new?leadId=${lead.id}`)}
+                  icon={<ReceiptText size={14} />}
+                >
+                  إنشاء طلب
+                </Button>
                 <Button variant="primary" size="sm" onClick={onRecordContact} icon={<ClipboardCheck size={14} />}>
                   تسجيل نتيجة التواصل
                 </Button>

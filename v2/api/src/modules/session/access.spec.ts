@@ -25,6 +25,7 @@ const secret = 'test-secret-that-is-longer-than-32-characters';
 const users = [
   { id: 'admin-a', tenant_id: 'tenant-a', role: 'admin', is_active: true, email: 'a@test' },
   { id: 'rep-a', tenant_id: 'tenant-a', role: 'sales_rep', is_active: true, email: 'r@test' },
+  { id: 'former-a', tenant_id: 'tenant-a', role: 'sales_supervisor', is_active: true, email: 'f@test' },
   { id: 'outsider-a', tenant_id: 'tenant-a', role: 'sales_rep', is_active: true, email: 'o@test' },
   { id: 'disabled-a', tenant_id: 'tenant-a', role: 'admin', is_active: false, email: 'd@test' },
   { id: 'admin-b', tenant_id: 'tenant-b', role: 'admin', is_active: true, email: 'b@test' },
@@ -110,6 +111,12 @@ describe('access without a verified session', () => {
     await request(url).post('/payments/search').set('x-tenant-id', 'tenant-b')
       .auth(token('admin-a'), { type: 'bearer' }).send({}).expect(201);
     expect(payments.search).toHaveBeenCalledWith('tenant-a', expect.anything(), expect.objectContaining({ id: 'admin-a' }));
+  });
+
+  it('gives a role that no longer exists the rights of a sales employee', async () => {
+    const user = await app.get(SessionService).fromPayload({ sub: 'former-a', tenantId: 'tenant-a' });
+    expect(user?.role).toBe('sales_rep');
+    await request(url).post('/payments/search').auth(token('former-a'), { type: 'bearer' }).send({}).expect(403);
   });
 
   it('takes the role from the database, not the token', async () => {

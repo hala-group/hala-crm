@@ -100,6 +100,8 @@ export interface Mailbox {
   from_name: string | null;
   from_address: string;
   is_active: boolean;
+  /** The employees who use it, besides administrators. Null: everyone in its domain. */
+  user_ids: string[] | null;
   error: 'login' | 'connection' | 'password_unreadable' | null;
   synced_at: string | null;
 }

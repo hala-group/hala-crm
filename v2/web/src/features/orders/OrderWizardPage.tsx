@@ -156,7 +156,7 @@ export function OrderWizardPage() {
   const { currency: companyCurrency, country: home } = useCompany();
   const { domains, status: domainStatus, nameOf, canWork } = useDomains();
   const role = (user?.role || '').toLowerCase();
-  const canAssignOthers = role === 'admin' || role === 'sales_supervisor';
+  const canAssignOthers = role === 'admin';
 
   const editOrderId = searchParams.get('editOrder');
   const renewOrderId = editOrderId ? null : searchParams.get('renewFrom');

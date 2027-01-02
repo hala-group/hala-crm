@@ -47,7 +47,7 @@ import { getTeamConversations } from '../core/api/team-chat.api';
 import { useDomains } from '../core/context/DomainContext';
 import { useGeoLookup } from '../core/context/GeoLookupContext';
 import { useRealtime } from '../core/context/RealtimeContext';
-import { isAdminRole, isSupportRole, isSupervisorRole, normalizeUserRole } from '../core/utils/permissions';
+import { isAdminRole, normalizeUserRole } from '../core/utils/permissions';
 import {
   computeTotalInboxUnread,
   INBOX_UNREAD_EVENT,
@@ -102,9 +102,7 @@ function formatNavBadge(count: number): string {
 
 const ROLE_LABELS_AR: Record<string, string> = {
   admin: 'مدير النظام',
-  sales_supervisor: 'مشرف مبيعات',
   sales_rep: 'موظف مبيعات',
-  tech_support: 'دعم فني',
 };
 
 export function AppShell({ title: _title, children }: AppShellProps) {
@@ -153,10 +151,6 @@ export function AppShell({ title: _title, children }: AppShellProps) {
 
   const showCollapsedVisuals = collapsed && !isMobileViewport;
   const isAdmin = isAdminRole(user?.role);
-  const isSupport = isSupportRole(user?.role);
-  const canViewPerformance = isAdmin || isSupervisorRole(user?.role);
-  const canManageTeam = isAdmin || isSupervisorRole(user?.role);
-  const canAccessLeads = !isSupport;
 
   // Responsive viewport listener: mobile drawer (<1024px) & auto-collapse (<1280px)
   useEffect(() => {
@@ -562,39 +556,35 @@ export function AppShell({ title: _title, children }: AppShellProps) {
             ) : null}
           </NavLink>
 
-          {canAccessLeads ? (
-            <NavLink
-              to="/leads"
-              className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
-              {...navHoverProps('العملاء المحتملون', dueLeadsCount)}
-            >
-              <span className="shell-nav-icon-wrap">
-                <Users size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
-                {showCollapsedVisuals && dueLeadsCount > 0 ? (
-                  <span className="nav-badge-dot" aria-hidden="true" />
-                ) : null}
-              </span>
-              <span className="shell-nav-label">العملاء المحتملون</span>
-              {dueLeadsCount > 0 ? (
-                <span className="nav-badge nav-badge-action" dir="ltr">
-                  {formatNavBadge(dueLeadsCount)}
-                </span>
+          <NavLink
+            to="/leads"
+            className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
+            {...navHoverProps('العملاء المحتملون', dueLeadsCount)}
+          >
+            <span className="shell-nav-icon-wrap">
+              <Users size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
+              {showCollapsedVisuals && dueLeadsCount > 0 ? (
+                <span className="nav-badge-dot" aria-hidden="true" />
               ) : null}
-            </NavLink>
-          ) : null}
-
-          {canAccessLeads ? (
-            <NavLink
-              to="/directory"
-              className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
-              {...navHoverProps('الشركات والأفراد')}
-            >
-              <span className="shell-nav-icon-wrap">
-                <ContactRound size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
+            </span>
+            <span className="shell-nav-label">العملاء المحتملون</span>
+            {dueLeadsCount > 0 ? (
+              <span className="nav-badge nav-badge-action" dir="ltr">
+                {formatNavBadge(dueLeadsCount)}
               </span>
-              <span className="shell-nav-label">الشركات والأفراد</span>
-            </NavLink>
-          ) : null}
+            ) : null}
+          </NavLink>
+
+          <NavLink
+            to="/directory"
+            className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
+            {...navHoverProps('الشركات والأفراد')}
+          >
+            <span className="shell-nav-icon-wrap">
+              <ContactRound size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
+            </span>
+            <span className="shell-nav-label">الشركات والأفراد</span>
+          </NavLink>
 
           <NavLink
             to="/orders"
@@ -673,7 +663,7 @@ export function AppShell({ title: _title, children }: AppShellProps) {
 
           <div className="shell-nav-section">التحليلات</div>
 
-          {canViewPerformance ? (
+          {isAdmin ? (
             <NavLink
               to="/performance"
               className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
@@ -686,18 +676,16 @@ export function AppShell({ title: _title, children }: AppShellProps) {
             </NavLink>
           ) : null}
 
-          {!isSupport ? (
-            <NavLink
-              to="/service-reports"
-              className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
-              {...navHoverProps('تقارير الخدمات')}
-            >
-              <span className="shell-nav-icon-wrap">
-                <ChartNoAxesCombined size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
-              </span>
-              <span className="shell-nav-label">تقارير الخدمات</span>
-            </NavLink>
-          ) : null}
+          <NavLink
+            to="/service-reports"
+            className={({ isActive }) => `shell-nav-link ${isActive ? 'active' : ''}`}
+            {...navHoverProps('تقارير الخدمات')}
+          >
+            <span className="shell-nav-icon-wrap">
+              <ChartNoAxesCombined size={20} strokeWidth={1.75} className="shell-nav-icon" aria-hidden="true" />
+            </span>
+            <span className="shell-nav-label">تقارير الخدمات</span>
+          </NavLink>
 
           <NavLink
             to="/subscribers-map"
@@ -1136,7 +1124,7 @@ export function AppShell({ title: _title, children }: AppShellProps) {
                 </div>
 
                 <div className="modal-footer">
-                  {canManageTeam ? (
+                  {isAdmin ? (
                     <Button
                       variant="secondary"
                       onClick={() => {

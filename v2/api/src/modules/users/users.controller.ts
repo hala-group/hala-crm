@@ -21,19 +21,11 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP)
+  @Roles(UserRole.ADMIN, UserRole.SALES_REP)
   @ApiOperation({ summary: 'Get all users for the current tenant' })
   @ApiResponse({ status: 200, description: 'List of users' })
   findAll(@TenantId() tenantId: string, @CurrentUser() user: any): Promise<User[]> {
     return this.usersService.findAllByTenant(tenantId, user);
-  }
-
-  @Get('supervisors')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
-  @ApiOperation({ summary: 'Get list of active sales supervisors for team assignment' })
-  @ApiResponse({ status: 200, description: 'List of sales supervisors' })
-  findSupervisors(@TenantId() tenantId: string): Promise<User[]> {
-    return this.usersService.findAllSupervisors(tenantId);
   }
 
   @Post()
@@ -72,8 +64,8 @@ export class UsersController {
   }
 
   @Get(':id/workload-stats')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
-  @ApiOperation({ summary: 'Get user workload stats for reassignment (Admin & Supervisor)' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Get user workload stats for reassignment (Admin only)' })
   @ApiResponse({ status: 200, description: 'Workload statistics for user' })
   getWorkloadStats(
     @TenantId() tenantId: string,
@@ -83,8 +75,8 @@ export class UsersController {
   }
 
   @Post('reassign-data')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
-  @ApiOperation({ summary: 'Reassign leads and orders from one user to another (Admin & Supervisor)' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Reassign leads and orders from one user to another (Admin only)' })
   @ApiResponse({ status: 200, description: 'Reassignment executed successfully' })
   reassignData(
     @TenantId() tenantId: string,

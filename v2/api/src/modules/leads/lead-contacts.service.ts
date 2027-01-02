@@ -184,7 +184,7 @@ export class LeadContactsService {
       throw new ConflictException(
         open.assignedTo
           ? `لهذا العميل عميل محتمل مفتوح مع ${open.assignedTo.name}`
-          : 'لهذا العميل عميل محتمل مفتوح لم يُسند إلى موظف؛ اطلب من المشرف إسناده إليك',
+          : 'لهذا العميل عميل محتمل مفتوح لم يُسند إلى موظف؛ اطلب من مدير النظام إسناده إليك',
       );
     }
   }

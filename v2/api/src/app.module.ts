@@ -5,6 +5,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { UsersModule } from './modules/users/users.module';
+import { RetiredRolesModule } from './modules/users/retired-roles.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { LeadsModule } from './modules/leads/leads.module';
@@ -59,6 +60,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
     DomainsModule,
     TenantsModule,
     UsersModule,
+    RetiredRolesModule,
     AuthModule,
     CustomersModule,
     LeadsModule,

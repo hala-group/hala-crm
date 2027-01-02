@@ -47,7 +47,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 @ApiTags('Leads')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP)
+@Roles(UserRole.ADMIN, UserRole.SALES_REP)
 @Controller('leads')
 export class LeadsController {
   constructor(
@@ -115,7 +115,7 @@ export class LeadsController {
   }
 
   @Get('bulk-import-template')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'تحميل نموذج إكسيل القياسي لاستيراد العملاء المحتملين' })
   async downloadBulkImportTemplate(@TenantId() tenantId: string, @Res() res: Response) {
     const buffer = await this.leadsService.generateLeadsExcelTemplate(tenantId);
@@ -128,7 +128,7 @@ export class LeadsController {
   }
 
   @Post('bulk-import')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @UseInterceptors(FileInterceptor('file'))
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'استيراد العملاء المحتملين دفعة واحدة من ملف إكسيل' })

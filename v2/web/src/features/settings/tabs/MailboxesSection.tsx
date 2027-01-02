@@ -3,7 +3,7 @@ import { Mail, MoreHorizontal, Plus, Power, Trash2 } from 'lucide-react';
 import { apiErrorMessage } from '../../../core/api/client';
 import { deleteMailbox, getMailboxes, saveMailbox, type Mailbox } from '../../../core/api/emails.api';
 import { useDomains } from '../../../core/context/DomainContext';
-import { mailboxStatus } from '../../../core/utils/emails';
+import { mailboxStatus, mailboxUsers } from '../../../core/utils/emails';
 import { formatArabicDateTime } from '../../../core/utils/format';
 import { ActionMenu, Alert, Badge, Button, PageModule } from '../../../ui';
 import { ConfirmActionModal } from '../modals/ConfirmActionModal';
@@ -63,6 +63,7 @@ export function MailboxesSection() {
                     <div style={{ minWidth: 0 }}>
                       <div className="settings-wa-name-row"><span className="settings-wa-name" dir="ltr">{mailbox.from_address}</span></div>
                       <div className="domain-muted">المجال: {nameOf(mailbox.domain_id) || '—'}</div>
+                      <div className="domain-muted">يستخدمه: {mailboxUsers(mailbox.user_ids)}</div>
                       {mailbox.synced_at && <div className="domain-muted">آخر قراءة: {formatArabicDateTime(mailbox.synced_at)}</div>}
                     </div>
                   </div>

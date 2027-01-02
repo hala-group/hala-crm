@@ -12,7 +12,7 @@ export class PerformanceFilterDto {
   @IsOptional()
   endDate?: string;
 
-  @ApiPropertyOptional({ description: 'Filter by specific user (for supervisors)' })
+  @ApiPropertyOptional({ description: 'Filter by specific user (for administrators)' })
   @IsMongoId()
   @IsOptional()
   user_id?: string;

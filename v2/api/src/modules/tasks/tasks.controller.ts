@@ -23,9 +23,9 @@ export class TasksController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Add a task. Administrators and supervisors can give it to someone else' })
+  @ApiOperation({ summary: 'Add a task. Administrators can give it to someone else' })
   @ApiResponse({ status: 201, description: 'The task' })
-  @ApiResponse({ status: 403, description: 'The employee is not in the team of the user' })
+  @ApiResponse({ status: 403, description: 'Only administrators give tasks to someone else' })
   create(@TenantId() tenantId: string, @CurrentUser() user: SessionUser, @Body() dto: CreateTaskDto) {
     return this.tasks.create(tenantId, user, dto);
   }

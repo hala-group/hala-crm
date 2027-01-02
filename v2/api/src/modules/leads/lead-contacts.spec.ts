@@ -234,11 +234,8 @@ describe('contacts, services and imports of leads', () => {
       expect(body.errors.some((text: string) => text.startsWith('الصف 8:') && text.includes('ليس عضواً'))).toBe(true);
     });
 
-    it('uses the chosen domain for files made with the old template, and only domains of the user', async () => {
-      const supervisor = await api.db.user(tenant_id, { role: UserRole.SALES_SUPERVISOR }, false);
-      await api.db.member(tenant_id, visas.id, supervisor.id);
-      const first = await upload([['A', '+201000000021'], ['B', '+201000000022', 'Software']], supervisor);
-      expect(first.body).toMatchObject({ importedCount: 1, failedCount: 1 });
+    it('uses the chosen domain for files made with the old template', async () => {
+      expect((await upload([['A', '+201000000021']], admin, { domain_id: visas.id })).body.importedCount).toBe(1);
       expect((await upload([['C', '+201000000023']], admin, { domain_id: software.id })).body.importedCount).toBe(1);
       expect(await imported()).toEqual({ A: [visas.id], C: [software.id] });
       expect((await upload([['D', '+201000000024']], rep)).status).toBe(403);

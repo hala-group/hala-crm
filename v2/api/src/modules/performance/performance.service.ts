@@ -138,22 +138,13 @@ export class PerformanceService {
     return (await this.tenantRepository.findOne({ where: { id } }))?.currency ?? '';
   }
 
-  private async getSupervisedTeamUserIds(tenantId: string, supervisorId: string): Promise<string[]> {
-    const team = await this.userRepository.find({
-      where: { tenant_id: tenantId, supervisor_id: supervisorId },
-      select: { id: true },
-    });
-    return [supervisorId, ...team.map((m) => m.id)];
-  }
-
   private async computePeriodSummary(
     tenantId: string,
     startDate: string | undefined,
     endDate: string | undefined,
-    teamUserIds: string[],
     userId?: string,
   ) {
-    const chosen = { teamUserIds, userId, from: startDate, to: endDate };
+    const chosen = { userId, from: startDate, to: endDate };
     const where = selected(tenantId, chosen);
 
     const [[orders], [leads]] = await Promise.all([
@@ -190,19 +181,11 @@ export class PerformanceService {
     };
   }
 
-  async getKpis(tenantId: string, filter: PerformanceFilterDto, user?: any) {
-    const isSupervisor = user?.role?.toLowerCase() === 'sales_supervisor';
-    const supervisorId = user ? user.userId || user.id : null;
-    let teamUserIds: string[] = [];
-    if (isSupervisor && supervisorId) {
-      teamUserIds = await this.getSupervisedTeamUserIds(tenantId, supervisorId);
-    }
-
+  async getKpis(tenantId: string, filter: PerformanceFilterDto) {
     const current = await this.computePeriodSummary(
       tenantId,
       filter.startDate,
       filter.endDate,
-      isSupervisor ? teamUserIds : [],
       filter.user_id,
     );
 
@@ -231,7 +214,6 @@ export class PerformanceService {
           tenantId,
           prevStart,
           prevEnd,
-          isSupervisor ? teamUserIds : [],
           filter.user_id,
         );
         if (prev.totalOrders > 0 || prev.totalLeads > 0 || prev.totalRevenue > 0) {
@@ -255,7 +237,6 @@ export class PerformanceService {
 
     // Company Lead Sources (respects date/scope filters)
     const chosen: Selection = {
-      teamUserIds,
       userId: filter.user_id,
       from: filter.startDate,
       to: filter.endDate,
@@ -360,7 +341,7 @@ export class PerformanceService {
       const weekStart = new Date(now.getTime() - (i + 1) * 7 * 24 * 60 * 60 * 1000);
       const weekEnd = new Date(now.getTime() - i * 7 * 24 * 60 * 60 * 1000);
 
-      const week = { teamUserIds, userId: filter.user_id, from: weekStart, before: weekEnd };
+      const week = { userId: filter.user_id, from: weekStart, before: weekEnd };
       const [weekOrders, [weekLeads]] = await Promise.all([
         this.orderRepository.count({ where: sales(tenantId, week) }),
         this.leadRepository.aggregate<{ count: number; converted: number }>(selected(tenantId, week), [
@@ -378,7 +359,6 @@ export class PerformanceService {
 
     const channelTrendPoints = await this.computeChannelTrendPoints(
       tenantId,
-      isSupervisor ? teamUserIds : [],
       filter.user_id,
     );
     const actionableInsights = this.buildActionableInsights(
@@ -433,7 +413,6 @@ export class PerformanceService {
 
   private async computeChannelTrendPoints(
     tenantId: string,
-    teamUserIds: string[],
     userId?: string,
   ) {
     const now = new Date();
@@ -452,7 +431,7 @@ export class PerformanceService {
 
     const sixMonthsStart = new Date(monthBuckets[0].start);
     const rows = await this.leadRepository.find({
-      where: selected(tenantId, { teamUserIds, userId, from: sixMonthsStart }),
+      where: selected(tenantId, { userId, from: sixMonthsStart }),
       select: { source: true, stage: true, created_at: true },
     });
     const counters = monthBuckets.map(() => ({
@@ -552,15 +531,8 @@ export class PerformanceService {
     return insights;
   }
 
-  async getLeaderboard(tenantId: string, filter: PerformanceFilterDto, user?: any) {
-    const isSupervisor = user?.role?.toLowerCase() === 'sales_supervisor';
-    const supervisorId = user ? user.userId || user.id : null;
-    let teamUserIds: string[] = [];
-    if (isSupervisor && supervisorId) {
-      teamUserIds = await this.getSupervisedTeamUserIds(tenantId, supervisorId);
-    }
-
-    const chosen: Selection = { teamUserIds, from: filter.startDate, to: filter.endDate };
+  async getLeaderboard(tenantId: string, filter: PerformanceFilterDto) {
+    const chosen: Selection = { from: filter.startDate, to: filter.endDate };
     const assigned = { and: [{ assigned_to: Not(null) }] };
     const [orderRows, leadRows] = await Promise.all([
       this.orderRepository.aggregate<{

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
-import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { In, InjectRepository, MoreThanOrEqual, Not, Repository, runAsSystem, runAsTenant, Where } from '../../database';
-import { User, UserRole, type WorkingHours } from './entities/user.entity';
+import { User, type WorkingHours } from './entities/user.entity';
 import { Lead, LeadStage } from '../leads/entities/lead.entity';
 import { LeadQueueItem, QueueStatus } from '../leads/entities/lead-queue-item.entity';
 import { Order, OrderStatus } from '../orders/entities/order.entity';
@@ -84,15 +84,8 @@ export class UsersService {
   }
 
   async findAllByTenant(tenantId: string, currentUser?: any): Promise<User[]> {
-    const where: Where<User> = { tenant_id: tenantId };
-    if (currentUser && currentUser.role?.toLowerCase() === 'sales_supervisor') {
-      const supervisorId = currentUser.userId || currentUser.id;
-      where.or = [{ supervisor_id: supervisorId }, { id: supervisorId }];
-    }
-
     const users = await this.usersRepository.find({
-      where,
-      relations: { supervisor: true },
+      where: { tenant_id: tenantId },
       order: { name: 'ASC' },
     });
 
@@ -107,21 +100,6 @@ export class UsersService {
     }
 
     return users;
-  }
-
-  async findAllSupervisors(tenantId: string): Promise<User[]> {
-    return this.usersRepository.find({
-      where: { tenant_id: tenantId, role: UserRole.SALES_SUPERVISOR, is_active: true },
-      order: { name: 'ASC' },
-    });
-  }
-
-  async getSupervisedTeamUserIds(tenantId: string, supervisorId: string): Promise<string[]> {
-    const team = await this.usersRepository.find({
-      where: { tenant_id: tenantId, supervisor_id: supervisorId },
-      select: { id: true },
-    });
-    return [supervisorId, ...team.map((m) => m.id)];
   }
 
   /** Stores the password the way v2 does, for a user brought over from the earlier system. */
@@ -159,7 +137,6 @@ export class UsersService {
           name: savedUser.name,
           email: savedUser.email,
           role: savedUser.role,
-          supervisor_id: savedUser.supervisor_id,
           ...(savedUser.working_hours && { working_hours: savedUser.working_hours }),
         },
       },
@@ -175,7 +152,6 @@ export class UsersService {
       name: user.name,
       email: user.email,
       role: user.role,
-      supervisor_id: user.supervisor_id,
       working_hours: user.working_hours,
     };
 
@@ -346,15 +322,7 @@ export class UsersService {
       throw new NotFoundException('الموظف المستهدف غير موجود');
     }
 
-    // Role boundary: Supervisor can only reassign between members of their own team
     const adminUserId = currentUser ? (currentUser.userId || currentUser.id) : undefined;
-    if (currentUser && currentUser.role?.toLowerCase() === 'sales_supervisor') {
-      const supervisorId = currentUser.userId || currentUser.id;
-      const teamIds = await this.getSupervisedTeamUserIds(tenantId, supervisorId);
-      if (!teamIds.includes(fromUser.id) || !teamIds.includes(toUser.id)) {
-        throw new ForbiddenException('لا يمكنك ترحيل البيانات إلا بين أعضاء فريقك فقط');
-      }
-    }
 
     const leadsToMove: Where<Lead> = { tenant_id: tenantId, assigned_to: dto.from_user_id };
     if (dto.leads_scope !== ReassignLeadsScope.ALL)

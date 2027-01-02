@@ -28,6 +28,7 @@ API documentation is at `http://localhost:3100/api/docs`, outside production onl
 ## Access rules
 
 - Every API route needs a valid session unless it is marked `@Public()`.
+- There are two roles: administrators and sales employees (see `docs/DECISIONS.md`, 2027-01-02). When the API starts, accounts with a former role (sales supervisor, technical support) become sales employees and what was shared with such a role is taken back; the activity log says which.
 - The company, role and active status are read from the database on each request. Tenant headers are ignored.
 - The database layer adds the company to every query and refuses a query that has none. Work outside a request must choose `runAsTenant` or `runAsSystem`.
 - Business data belongs to a domain (`مجال`). Users see only the domains and WhatsApp numbers given to them; administrators see all. A user without a domain sees no business data. Changes apply at once, also to open pages.
@@ -49,12 +50,12 @@ Numbers are linked by scanning a QR code from the phone, under Settings → Inte
 
 ## E-mail
 
-Administrators add mailboxes under Settings → Integrations, each to one domain. Everyone who may see a customer in that domain may read the linked e-mail and reply.
+Administrators add mailboxes under Settings → Integrations, each to one domain. Everyone who may see a customer in that domain may read the linked e-mail and reply, unless the administrator picks the employees who use the mailbox ("من يستخدم هذا البريد"). The others then neither see its e-mail nor send from it; invoices that leave by themselves are not affected.
 
 - The engine reads INBOX over IMAP every minute, from the moment the mailbox was added, and sends replies over SMTP. It changes nothing in INBOX, and adds a copy of each reply to the folder for sent messages.
 - Port 143 for IMAP and every port but 465 for SMTP must offer STARTTLS. Unencrypted connections are refused.
 - Passwords are encrypted with `WHATSAPP_ENCRYPTION_KEY`, so the API and the engine need the same key.
-- An e-mail is linked by the exact address of the customer (`email` or `other_emails`). Others wait for an administrator or supervisor under "يحتاج إلى ربط". There is no button to undo a link.
+- An e-mail is linked by the exact address of the customer (`email` or `other_emails`). Others wait for an administrator under "يحتاج إلى ربط". There is no button to undo a link.
 - Users can also write first: text without files, to one customer at a time, from a mailbox in a domain of that customer. A new address is saved with the customer.
 - A message that cannot be handed over is tried again for an hour, then marked as failed. When nobody knows whether it arrived, it is marked as uncertain and not sent again.
 - Messages over 40 MB are announced without their content. HTML is shown as plain text; the original can be downloaded.
@@ -75,7 +76,7 @@ Under settings → المجالات → "الفاتورة", a domain can have it
 
 ## Directories
 
-"الشركات والأفراد" holds companies and individuals the team means to contact. Records come from Excel or CSV files of up to 500 rows; the import compares them with what is there and asks about possible duplicates. Administrators and supervisors import, assign and delete; sales employees see the records assigned to them.
+"الشركات والأفراد" holds companies and individuals the team means to contact. Records come from Excel or CSV files of up to 500 rows; the import compares them with what is there and asks about possible duplicates. Administrators import, assign and delete; sales employees see the records assigned to them.
 
 ## Leads and services
 
@@ -98,7 +99,7 @@ Under "توزيع الأرقام" (`/leads/distributions`) an administrator uplo
 
 ### Tasks
 
-The page "المهام" holds what an employee has to do, with a start and, if wanted, an end, for a whole day or without a date. Each can have one of the 11 colors of Google Calendar. Administrators can give tasks to anyone and supervisors to their team. Only the employee and the one who gave a task see it. Whoever was given one can only mark it as done.
+The page "المهام" holds what an employee has to do, with a start and, if wanted, an end, for a whole day or without a date. Each can have one of the 11 colors of Google Calendar. Administrators can give tasks to anyone. Only the employee and the one who gave a task see it. Whoever was given one can only mark it as done.
 
 - `GET /api/tasks?view=mine|given&status=open|done`, `POST /api/tasks`, `PATCH /api/tasks/:id`, `DELETE /api/tasks/:id`.
 - For administrators who connect Google, the tasks are also in the calendar "HG TASK", described next.
@@ -158,12 +159,12 @@ For a follow-up, the name of the customer, the domain, the reminder note, the ti
 
 ## Who is connected
 
-The interface calls `POST /api/attendance/heartbeat` every minute while it is open, which sets `last_seen_at`. The call also says whether there was a movement of the mouse, a touch or a key since the last one (`last_active_at`), but not which. A user counts as connected for three minutes after it. Administrators see this in "الإعدادات ← الفريق", supervisors only for their team.
+The interface calls `POST /api/attendance/heartbeat` every minute while it is open, which sets `last_seen_at`. The call also says whether there was a movement of the mouse, a touch or a key since the last one (`last_active_at`), but not which. A user counts as connected for three minutes after it. Administrators see this in "الإعدادات ← الفريق".
 
 `api/src/modules/attendance/presence.service.ts` checks every minute and notifies all administrators once when an employee has done nothing in the CRM for `absence_alert_minutes` during working hours, whether it is closed or left open. The minutes (30 at first, 0 turns it off), the working days and the hours are in "الإعدادات ← الشركة". Administrators, stopped employees and test accounts are not watched. The count starts again when the API was stopped or its computer was asleep.
 
 ## Service reports
-- Administrators see everything, supervisors themselves and their team, sales employees their own. Domains narrow all of them.
+- Administrators see everything, sales employees their own. Domains narrow all of them.
 - `GET /api/service-reports` gives the numbers, `/records` the list behind one number, and `/export` the Excel file. All three share their conditions in `service-reports.service.ts`, so change them there only.
 - Leads count on the day a service was recorded for them, orders on the day they were made. Sales come from the items of orders that are not cancelled.
 - Exports are written to the audit log.

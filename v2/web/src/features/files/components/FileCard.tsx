@@ -52,9 +52,7 @@ export function getFileKindToneClass(file: UserFileItem): string {
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'مدير',
-  sales_supervisor: 'مشرف',
   sales_rep: 'مبيعات',
-  tech_support: 'دعم فني',
 };
 
 export function buildFileMenuItems(

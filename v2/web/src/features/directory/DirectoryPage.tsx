@@ -14,7 +14,7 @@ import { getUsers, type TeamUser } from '../../core/api/users.api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useDomains } from '../../core/context/DomainContext';
 import { DIRECTORIES, type DirectoryKind } from '../../core/utils/directory';
-import { isAdminRole, isSupervisorRole, isSupportRole } from '../../core/utils/permissions';
+import { isAdminRole } from '../../core/utils/permissions';
 import {
   Alert,
   Button,
@@ -55,7 +55,7 @@ function DirectoryList({ kind }: { kind: DirectoryKind }) {
   const { text } = DIRECTORIES[kind];
   const { user } = useAuth();
   const { selectedId, version, canWork } = useDomains();
-  const canManage = isAdminRole(user?.role) || isSupervisorRole(user?.role);
+  const canManage = isAdminRole(user?.role);
 
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -147,8 +147,7 @@ function DirectoryList({ kind }: { kind: DirectoryKind }) {
   const owners = useMemo(
     () =>
       users
-        .filter(({ id, role, is_active, supervisor_id }) =>
-          is_active && !isSupportRole(role) && (isAdminRole(user?.role) || id === user?.id || supervisor_id === user?.id))
+        .filter(({ id, is_active }) => is_active && (isAdminRole(user?.role) || id === user?.id))
         .sort((a, b) => a.name.localeCompare(b.name, 'ar')),
     [users, user],
   );

@@ -13,7 +13,6 @@ import { getUsers, type TeamUser } from '../../core/api/users.api';
 import { useDomains } from '../../core/context/DomainContext';
 import { formatDateShort } from '../../core/utils/format';
 import { contactOutcomeLabel } from '../../core/utils/leads';
-import { isSupportRole } from '../../core/utils/permissions';
 import {
   Alert,
   Badge,
@@ -71,7 +70,7 @@ export function LeadDistributionsPage() {
     getUsers().then(setUsers).catch(() => setUsers([]));
   }, []);
 
-  const staff = useMemo(() => users.filter(({ role, is_active }) => is_active !== false && !isSupportRole(role)), [users]);
+  const staff = useMemo(() => users.filter(({ is_active }) => is_active !== false), [users]);
 
   const act = async (work: () => Promise<string>) => {
     setBusy(true);

@@ -20,7 +20,6 @@ describe('e-mail', () => {
   let tenant_id: string;
   let domain_id: string;
   let admin: User;
-  let supervisor: User;
   let rep: User;
   let mailbox: EmailMailbox;
   let count = 0;
@@ -34,8 +33,7 @@ describe('e-mail', () => {
     tenant_id = (await api.db.tenant()).id;
     domain_id = (await api.db.mainDomain(tenant_id)).id;
     admin = await api.db.user(tenant_id, { role: UserRole.ADMIN });
-    supervisor = await api.db.user(tenant_id, { role: UserRole.SALES_SUPERVISOR });
-    rep = await api.db.user(tenant_id, { role: UserRole.TECH_SUPPORT });
+    rep = await api.db.user(tenant_id);
     mailbox = await api.db.save(EmailMailbox, { ...settings, tenant_id, domain_id, from_address: 'sales@hala.test' });
   });
   afterAll(async () => {
@@ -70,7 +68,7 @@ describe('e-mail', () => {
         expect(text).not.toContain(password);
         expect(text).not.toContain('password');
       }
-      for (const user of [supervisor, rep]) expect((await api.request('GET', '/email-mailboxes', user)).status).toBe(403);
+      expect((await api.request('GET', '/email-mailboxes', rep)).status).toBe(403);
     });
 
     it('asks for the password again before it goes to another server, and starts there afresh', async () => {
@@ -108,7 +106,7 @@ describe('e-mail', () => {
   });
 
   describe('linking', () => {
-    const link = (message: EmailMessage, customer_id: string, user = supervisor) =>
+    const link = (message: EmailMessage, customer_id: string, user = admin) =>
       api.request('POST', `/emails/${message.id}/link`, user, { customer_id });
 
     it('offers customers with the address, and colleagues at the same company', async () => {
@@ -116,11 +114,9 @@ describe('e-mail', () => {
       const colleague = await customer({ email: 'omar@firm.test' });
       await customer({ email: 'x@otherfirm.test' });
       await customer({ email: 'someone@gmail.com' });
-      const elsewhere = await api.db.domain(tenant_id);
-      await customer({ email: 'hidden@firm.test', domain_ids: [elsewhere.id] });
       await incoming('new@gmail.com');
       await incoming('info@firm.test');
-      const { data, meta } = (await api.request('GET', '/emails/waiting', supervisor)).body;
+      const { data, meta } = (await api.request('GET', '/emails/waiting', admin)).body;
       expect(meta.total).toBe(2);
       const ids = (list: { id: string }[]) => list.map(({ id }) => id).sort();
       expect(ids(data[0].exact)).toEqual(ids(exact));
@@ -138,7 +134,7 @@ describe('e-mail', () => {
       expect((await link(second, lina.id)).status).toBe(404);
       const list = (await api.request('GET', '/emails', rep)).body;
       expect(list.data.map(({ customer_name }: { customer_name: string }) => customer_name)).toEqual([lina.name, lina.name]);
-      expect((await api.request('GET', '/emails/waiting', supervisor)).body.data).toEqual([]);
+      expect((await api.request('GET', '/emails/waiting', admin)).body.data).toEqual([]);
 
       const omar = await customer({ email: null });
       await link(await incoming('omar@customer.test'), omar.id);
@@ -149,8 +145,7 @@ describe('e-mail', () => {
       const [one] = [await customer({ email: 'shared@firm.test' }), await customer({ email: 'shared@firm.test' })];
       const [first] = [await incoming('shared@firm.test'), await incoming('shared@firm.test')];
       expect((await link(first, one.id)).body).toEqual({ linked: 1 });
-      const elsewhere = await customer({ domain_ids: [(await api.db.domain(tenant_id)).id] });
-      expect((await link(await incoming('x@firm.test'), elsewhere.id)).status).toBe(404);
+      expect((await link(await incoming('x@firm.test'), domain_id)).status).toBe(404);
     });
   });
 
@@ -237,14 +232,59 @@ describe('e-mail', () => {
     const message = await incoming('a@customer.test', { attachments, source_file: 'emails/a' });
     expect((await api.request('GET', `/emails/${message.id}/attachments/0`, rep)).status).toBe(404);
     expect((await api.request('GET', `/emails/${message.id}/original`, rep)).status).toBe(404);
-    expect((await api.request('GET', `/emails/${message.id}/attachments/1`, supervisor)).status).toBe(404);
-    const response = await fetch(`${api.url}/emails/${message.id}/attachments/0`, { headers: api.authorization(supervisor) });
+    expect((await api.request('GET', `/emails/${message.id}/attachments/1`, admin)).status).toBe(404);
+    const response = await fetch(`${api.url}/emails/${message.id}/attachments/0`, { headers: api.authorization(admin) });
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('application/octet-stream');
     expect(response.headers.get('content-disposition')).toMatch(/^attachment; filename\*=UTF-8''%D8/);
-    const list = await api.request('GET', '/emails/waiting', supervisor);
+    const list = await api.request('GET', '/emails/waiting', admin);
     expect(list.body.data[0].attachments).toEqual([{ name: 'صورة "1".html', mime: 'text/html', size: 8 }]);
     expect(list.text).not.toContain('emails/a');
+  });
+
+  it('keeps a mailbox to the employees chosen for it', async () => {
+    const chosen = await api.db.user(tenant_id);
+    const outsider = await api.db.user(tenant_id, {}, false);
+    const lina = await customer({ name: 'Lina', email: 'lina@customer.test' });
+    const open = await api.db.save(EmailMailbox, { ...settings, tenant_id, domain_id, from_address: 'open@hala.test' });
+    const secret = await incoming('lina@customer.test', { customer_id: lina.id, text: 'secret', attachments: [{ name: 'a', mime: 'x', size: 1, file: 'emails/x' }] });
+    await incoming('lina@customer.test', { customer_id: lina.id, text: 'open', mailbox_id: open.id });
+    const choose = (user_ids: unknown) => api.request('PUT', `/email-mailboxes/${mailbox.id}`, admin, { user_ids });
+    const seen = async (user: User) => {
+      const [list, thread] = await Promise.all(['/emails', `/emails/customers/${lina.id}`].map((path) => api.request('GET', path, user)));
+      const texts = (data: EmailMessage[]) => data.map(({ text }) => text).toSorted();
+      expect(texts(list.body.data)).toEqual(texts(thread.body.data.filter(({ direction }: EmailMessage) => direction === 'in')));
+      if (!texts(list.body.data).includes('secret')) expect(thread.body.data).toHaveLength(list.body.data.length);
+      expect(list.body.meta.total).toBe(list.body.data.length);
+      return [...texts(list.body.data), ...thread.body.senders.map(({ from_address }: EmailMailbox) => from_address).toSorted()];
+    };
+    const everything = ['open', 'secret', 'open@hala.test', 'sales@hala.test'];
+    expect(await seen(rep)).toEqual(everything);
+
+    for (const wrong of [[tenant_id], ['x'], [chosen.id, chosen.id], 'x']) expect((await choose(wrong)).status).toBe(400);
+    expect((await choose([chosen.id, outsider.id])).body.user_ids).toEqual([chosen.id, outsider.id]);
+    for (const user of [admin, chosen]) expect(await seen(user)).toEqual(everything);
+    expect(await seen(rep)).toEqual(['open', 'open@hala.test']);
+    // Being chosen does not open the domain.
+    expect((await api.request('GET', '/emails', outsider)).body.data).toEqual([]);
+
+    const reply = (user: User) => api.request('POST', `/emails/${secret.id}/reply`, user, { client_id: randomUUID(), text: 'x' });
+    const write = (user: User) => api.request('POST', `/emails/customers/${lina.id}`, user, {
+      client_id: randomUUID(), text: 'x', subject: 'x', to: 'lina@customer.test', mailbox_id: mailbox.id,
+    });
+    expect([(await reply(rep)).status, (await write(rep)).status]).toEqual([404, 404]);
+    expect([(await reply(chosen)).status, (await write(chosen)).status]).toEqual([201, 201]);
+    expect((await api.request('GET', `/emails/${secret.id}/attachments/0`, rep)).status).toBe(404);
+
+    // An empty list leaves administrators only, and other changes keep it.
+    await choose([]);
+    await api.request('PUT', `/email-mailboxes/${mailbox.id}`, admin, { from_name: 'حلا' });
+    expect(await seen(chosen)).toEqual(['open', 'open@hala.test']);
+    // Its e-mail stays closed in the domain that it was in before.
+    await api.request('PUT', `/email-mailboxes/${mailbox.id}`, admin, { domain_id: (await api.db.domain(tenant_id)).id });
+    expect(await seen(rep)).toEqual(['open', 'open@hala.test']);
+    await choose(null);
+    expect(await seen(rep)).toEqual(['open', 'secret', 'open@hala.test']);
   });
 
   it('stores further addresses of a customer in one form', async () => {

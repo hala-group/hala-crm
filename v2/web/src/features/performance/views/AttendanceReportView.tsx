@@ -19,7 +19,6 @@ import {
 } from '../../../core/api/attendance.api';
 import type { PerformanceRange } from '../../../core/api/performance.api';
 import { getUsers, type TeamUser } from '../../../core/api/users.api';
-import { useAuth } from '../../../core/context/AuthContext';
 import { useCompany } from '../../../core/context/CompanyContext';
 import { getFriendlyTimezoneName } from '../../../core/utils/calling-time';
 import { formatShortDeviceName } from '../../../core/utils/device-info';
@@ -54,7 +53,6 @@ export interface AttendanceReportViewProps {
     startDate?: string;
     endDate?: string;
     userId?: string;
-    supervisorId?: string;
     status?: string;
     excludeAdminsAndTest?: boolean;
   }) => void;
@@ -150,9 +148,6 @@ export function AttendanceReportView({
   customAppliedVersion,
   onSyncDatesToExport,
 }: AttendanceReportViewProps) {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
-
   const [records, setRecords] = useState<AttendanceRecordItem[]>([]);
   const [kpis, setKpis] = useState<AttendanceKpis>(EMPTY_KPIS);
   const [previousKpis, setPreviousKpis] = useState<AttendanceKpis | null>(null);
@@ -167,7 +162,6 @@ export function AttendanceReportView({
   const [usersList, setUsersList] = useState<TeamUser[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedUserId, setSelectedUserId] = useState<string>('');
-  const [selectedSupervisorId, setSelectedSupervisorId] = useState<string>('');
   const [excludeAdminsAndTest, setExcludeAdminsAndTest] = useState(true);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -200,7 +194,6 @@ export function AttendanceReportView({
         startDate: dates.start || undefined,
         endDate: dates.end || undefined,
         userId: selectedUserId || undefined,
-        supervisorId: selectedSupervisorId || undefined,
         status: selectedStatus !== 'all' ? selectedStatus : undefined,
         excludeAdminsAndTest,
       };
@@ -224,14 +217,13 @@ export function AttendanceReportView({
     customAppliedVersion,
     selectedStatus,
     selectedUserId,
-    selectedSupervisorId,
     excludeAdminsAndTest,
     onSyncDatesToExport,
   ]);
 
   useEffect(() => {
     setPage(1);
-  }, [range, customStart, customEnd, selectedStatus, selectedUserId, selectedSupervisorId, excludeAdminsAndTest, pageSize]);
+  }, [range, customStart, customEnd, selectedStatus, selectedUserId, excludeAdminsAndTest, pageSize]);
 
   useEffect(() => {
     if (range === 'custom' && (!customStart || !customEnd)) {
@@ -239,12 +231,6 @@ export function AttendanceReportView({
     }
     void loadReport();
   }, [loadReport, range, customStart, customEnd]);
-
-  const supervisorsList = useMemo(
-    () =>
-      usersList.filter((u) => u.role === 'sales_supervisor' || u.role === 'admin'),
-    [usersList],
-  );
 
   const userOptions = useMemo(
     () => [
@@ -260,24 +246,12 @@ export function AttendanceReportView({
     [usersList],
   );
 
-  const supervisorOptions = useMemo(
-    () => [
-      { value: '', label: 'فريق المشرف: الكل' },
-      ...supervisorsList.map((s) => ({
-        value: s.id,
-        label: `فريق: ${s.name}`,
-      })),
-    ],
-    [supervisorsList],
-  );
-
   const hasActiveFilters =
-    selectedStatus !== 'all' || Boolean(selectedUserId) || Boolean(selectedSupervisorId);
+    selectedStatus !== 'all' || Boolean(selectedUserId);
 
   const clearAllFilters = () => {
     setSelectedStatus('all');
     setSelectedUserId('');
-    setSelectedSupervisorId('');
   };
 
   const totalPages = Math.max(1, Math.ceil(records.length / pageSize));
@@ -489,17 +463,6 @@ export function AttendanceReportView({
                 ariaLabel="تصفية حسب الموظف"
               />
             </div>
-
-            {isAdmin && (
-              <div style={{ width: 195 }}>
-                <Select
-                  value={selectedSupervisorId}
-                  onChange={setSelectedSupervisorId}
-                  options={supervisorOptions}
-                  ariaLabel="تصفية حسب فريق المشرف"
-                />
-              </div>
-            )}
 
             {hasActiveFilters && (
               <button

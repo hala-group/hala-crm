@@ -98,20 +98,6 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
     return role === 'sales_rep';
   }
 
-  private isSalesSupervisor(user: any): boolean {
-    if (!user) return false;
-    const role = typeof user === 'string' ? '' : user.role?.toLowerCase();
-    return role === 'sales_supervisor';
-  }
-
-  private async getSupervisedTeamUserIds(tenantId: string, supervisorId: string): Promise<string[]> {
-    const team = await this.userRepository.find({
-      where: { tenant_id: tenantId, supervisor_id: supervisorId },
-      select: { id: true },
-    });
-    return [supervisorId, ...team.map((m) => m.id)];
-  }
-
   private getUserId(user: any): string | undefined {
     if (!user) return undefined;
     if (typeof user === 'string') return user;
@@ -172,14 +158,6 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
     let assignedTo = createDto.assigned_to || null;
     if (this.isSalesRep(user) && !assignedTo && authorId) {
       assignedTo = authorId;
-    } else if (this.isSalesSupervisor(user) && authorId) {
-      const teamUserIds = await this.getSupervisedTeamUserIds(tenantId, authorId);
-      if (assignedTo && !teamUserIds.includes(assignedTo)) {
-        throw new ForbiddenException('لا يمكنك إسناد العميل المحتمل إلا لأحد موظفي فريقك فقط');
-      }
-      if (!assignedTo) {
-        assignedTo = authorId;
-      }
     }
 
     await this.domainsService.assertMember(tenantId, domainId, assignedTo);
@@ -273,15 +251,10 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
 
     const where: Where<Lead> = { tenant_id: tenantId };
 
-    // عزل الصلاحيات: موظف المبيعات يرى فقط عملائه، ومشرف المبيعات يرى فقط فريقه
+    // عزل الصلاحيات: موظف المبيعات يرى فقط عملائه
     const currentUserId = this.getUserId(user);
     if (this.isSalesRep(user) && currentUserId) {
       where.assigned_to = currentUserId;
-    } else if (this.isSalesSupervisor(user) && currentUserId) {
-      const teamUserIds = await this.getSupervisedTeamUserIds(tenantId, currentUserId);
-      where.assigned_to = In(
-        query.assigned_to ? teamUserIds.filter((userId) => userId === query.assigned_to) : teamUserIds,
-      );
     } else if (query.assigned_to) {
       where.assigned_to = query.assigned_to === 'unassigned' ? null : query.assigned_to;
     }
@@ -341,8 +314,6 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
     const currentUserId = this.getUserId(user);
     if (this.isSalesRep(user) && currentUserId) {
       where.assigned_to = currentUserId;
-    } else if (this.isSalesSupervisor(user) && currentUserId) {
-      where.assigned_to = In(await this.getSupervisedTeamUserIds(tenantId, currentUserId));
     }
 
     return this.leadRepository.find({
@@ -377,13 +348,6 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
       if (lead.assigned_to !== currentUserId) {
         throw new ForbiddenException(
           'غير مصرح لك بالاطلاع على هذا العميل المحتمل لأنه مخصص لموظف آخر',
-        );
-      }
-    } else if (this.isSalesSupervisor(user) && currentUserId) {
-      const teamUserIds = await this.getSupervisedTeamUserIds(tenantId, currentUserId);
-      if (!lead.assigned_to || !teamUserIds.includes(lead.assigned_to)) {
-        throw new ForbiddenException(
-          'غير مصرح لك بالاطلاع على هذا العميل المحتمل لأنه يتبع لفريق مشرف آخر',
         );
       }
     }
@@ -442,7 +406,7 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
       await this.customersService.update(tenantId, lead.customer_id, custUpdate);
     }
 
-    // التعامل مع تعيين وتحويل الموظف المسؤول (التحويل متاح للموظفين والمديرين والمشرفين)
+    // التعامل مع تعيين وتحويل الموظف المسؤول (التحويل متاح للموظفين والمديرين)
     const oldAssignedTo = lead.assigned_to;
     let targetAssigneeId: string | null | undefined = undefined;
 
@@ -463,14 +427,6 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
 
     if (targetAssigneeId !== undefined && targetAssigneeId !== oldAssignedTo) {
       await this.queue.assertMayLeave(tenantId, id, user);
-      // إذا كان المستخدم مشرفاً، نتحقق أن المستلم من ضمن فريقه (إن لم يكن المدير)
-      if (this.isSalesSupervisor(user) && currentUserId && targetAssigneeId) {
-        const teamUserIds = await this.getSupervisedTeamUserIds(tenantId, currentUserId);
-        if (!teamUserIds.includes(targetAssigneeId)) {
-          throw new ForbiddenException('لا يمكنك إسناد العميل المحتمل إلا لأحد موظفي فريقك فقط');
-        }
-      }
-
       await this.domainsService.assertMember(tenantId, lead.domain_id, targetAssigneeId);
 
       lead.assigned_to = targetAssigneeId;
@@ -892,11 +848,6 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
       ? await this.domainsService.forNewRecord(tenantId, options.domain_id)
       : active.length === 1 ? active[0].id : null;
     const currentUserId = this.getUserId(currentUser);
-    const isSupervisor = this.isSalesSupervisor(currentUser);
-    let allowedTeamUserIds: string[] = [];
-    if (isSupervisor && currentUserId) {
-      allowedTeamUserIds = await this.getSupervisedTeamUserIds(tenantId, currentUserId);
-    }
 
     const workbook = new ExcelJS.Workbook();
     try {
@@ -932,9 +883,6 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
     if (options?.default_assigned_to && options.default_assigned_to !== 'unassigned') {
       const targetUser = allUsers.find((u) => u.id === options.default_assigned_to);
       if (targetUser) {
-        if (isSupervisor && !allowedTeamUserIds.includes(targetUser.id)) {
-          throw new ForbiddenException('لا يمكنك إسناد العملاء إلا لأعضاء فريقك المشرف عليهم فقط');
-        }
         if (defaultDomainId) await this.domainsService.assertMember(tenantId, defaultDomainId, targetUser.id);
         defaultAssignedTo = targetUser.id;
       }
@@ -1082,9 +1030,7 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
             userMapByEmail.get(rawAssignedTo.toLowerCase()) ||
             userMapByName.get(rawAssignedTo.toLowerCase());
           if (matchedUser) {
-            if (isSupervisor && !allowedTeamUserIds.includes(matchedUser.id)) {
-              errors.push(`الصف ${r}: الموظف (${rawAssignedTo}) ليس ضمن فريقك، تم استخدام الموظف الافتراضي`);
-            } else if (!domainMembers.has(matchedUser.id)) {
+            if (!domainMembers.has(matchedUser.id)) {
               errors.push(`الصف ${r}: الموظف (${rawAssignedTo}) ليس عضواً في المجال، تم استخدام الموظف الافتراضي`);
             } else {
               assignedToUserId = matchedUser.id;
@@ -1251,7 +1197,7 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
         const customerPhone = lead.customer?.phone || '';
         const reminderNoteText = lead.reminder_note ? ` — ملاحظة: ${lead.reminder_note}` : '';
 
-        // المستلمون: الموظف المسؤول ومشرفه والمدراء، ممن يرى هذا المجال
+        // المستلمون: الموظف المسؤول والمدراء، ممن يرى هذا المجال
         const staffRecipients = new Set<string>();
         if (lead.assigned_to) {
           staffRecipients.add(lead.assigned_to);
@@ -1260,16 +1206,12 @@ export class LeadsService implements OnModuleInit, OnModuleDestroy {
         const managers = await this.userRepository.find({
           where: {
             tenant_id: currentTenantId,
-            role: In([UserRole.ADMIN, UserRole.SALES_SUPERVISOR]),
+            role: UserRole.ADMIN,
             is_active: true,
           },
-          select: { id: true, role: true },
+          select: { id: true },
         });
-        const assignee = lead.assigned_to
-          ? await this.userRepository.findOne({ where: { id: lead.assigned_to, tenant_id: currentTenantId } })
-          : null;
-        for (const { id, role } of managers)
-          if (role === UserRole.ADMIN || !assignee || assignee.supervisor_id === id) staffRecipients.add(id);
+        for (const { id } of managers) staffRecipients.add(id);
 
         const title = `⏰ حان موعد تذكير: متابعة ${customerName}`;
         const description = `حان الآن موعد متابعة العميل المحتمل ${customerName} (الهاتف: ${customerPhone})${reminderNoteText}. يرجى التواصل معه الآن.`;

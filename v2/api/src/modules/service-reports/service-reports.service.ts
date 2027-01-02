@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PipelineStage } from 'mongoose';
-import { In, InjectRepository, Not, Repository, Where } from '../../database';
+import { In, InjectRepository, Repository, Where } from '../../database';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import { Service } from '../domains/entities/service.entity';
@@ -117,15 +117,12 @@ export class ServiceReportsService {
   // ---------------------------------------------------------------- What the user may see
 
   /** The employees whose records the user sees; null means all of them. Domains are limited by every query itself. */
-  private async employeesOf(tenantId: string, user: SessionUser): Promise<string[] | null> {
-    if (user.role === UserRole.ADMIN) return null;
-    if (user.role !== UserRole.SALES_SUPERVISOR) return [user.id];
-    const team = await this.users.find({ where: { tenant_id: tenantId, supervisor_id: user.id }, select: { id: true } });
-    return [user.id, ...team.map(({ id }) => id)];
+  private employeesOf(user: SessionUser): string[] | null {
+    return user.role === UserRole.ADMIN ? null : [user.id];
   }
 
-  private async scopeOf(tenantId: string, { user_id }: ServiceReportFilterDto, user: SessionUser): Promise<Scope> {
-    const own = await this.employeesOf(tenantId, user);
+  private scopeOf({ user_id }: ServiceReportFilterDto, user: SessionUser): Scope {
+    const own = this.employeesOf(user);
     const assigned_to = [...(own ? [In(own)] : []), ...(user_id ? [In([user_id])] : [])];
     return assigned_to.length ? { assigned_to } : {};
   }
@@ -195,9 +192,9 @@ export class ServiceReportsService {
   // ---------------------------------------------------------------- The report
 
   async report(tenantId: string, filter: ServiceReportFilterDto, user: SessionUser): Promise<ServiceReport> {
-    const [services, scope, { currency }] = await Promise.all([
+    const scope = this.scopeOf(filter, user);
+    const [services, { currency }] = await Promise.all([
       this.servicesOf(tenantId, filter.service_id),
-      this.scopeOf(tenantId, filter, user),
       this.tenants.findOne(tenantId),
     ]);
     const byStage = (of: (stage: LeadStage) => unknown) =>
@@ -280,13 +277,13 @@ export class ServiceReportsService {
 
   /** What the filters offer: services, employees and sources that the user may see. */
   async options(tenantId: string, user: SessionUser) {
-    const own = await this.employeesOf(tenantId, user);
+    const own = this.employeesOf(user);
     const [services, employees, sources] = await Promise.all([
       this.servicesOf(tenantId),
       user.role === UserRole.SALES_REP
         ? []
         : this.users.find({
-            where: { tenant_id: tenantId, role: Not(UserRole.TECH_SUPPORT), ...(own ? { id: In(own) } : {}) },
+            where: { tenant_id: tenantId },
             select: { id: true, name: true },
             order: { name: 'ASC' },
           }),
@@ -326,7 +323,7 @@ export class ServiceReportsService {
     if (stage && metric !== ReportMetric.LEADS) throw new BadRequestException('المرحلة تخص قائمة العملاء المحتملين فقط');
     if (service_id && metric === ReportMetric.WITHOUT_SERVICE)
       throw new BadRequestException('هذه القائمة لا تخص خدمة بعينها');
-    const scope = await this.scopeOf(tenantId, query, user);
+    const scope = this.scopeOf(query, user);
     const services = new Map((await this.servicesOf(tenantId, service_id)).map((service) => [service.id, service]));
     const paged: PipelineStage[] = [
       {

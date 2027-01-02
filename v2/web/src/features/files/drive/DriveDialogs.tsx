@@ -174,9 +174,7 @@ export function PreviewDialog({ item, onClose }: { item: DriveItem; onClose: () 
 }
 
 const ROLES = [
-  { value: 'role:sales_supervisor', label: 'كل مشرفي المبيعات' },
   { value: 'role:sales_rep', label: 'كل موظفي المبيعات' },
-  { value: 'role:tech_support', label: 'كل الدعم الفني' },
 ];
 
 /** For administrators: who may do what in a folder. */

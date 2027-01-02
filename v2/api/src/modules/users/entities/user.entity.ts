@@ -8,9 +8,7 @@ const ONLINE_FOR_MS = 3 * 60_000;
 
 export enum UserRole {
   ADMIN = 'admin',
-  SALES_SUPERVISOR = 'sales_supervisor',
   SALES_REP = 'sales_rep',
-  TECH_SUPPORT = 'tech_support',
 }
 
 /** Times are HH:mm in the timezone of the company's shifts; an end before the start is on the next day. */
@@ -22,7 +20,6 @@ export interface WorkingHours {
 
 @Entity('users')
 @Index(['tenant_id'])
-@Index(['tenant_id', 'supervisor_id'])
 @Index(['tenant_id', 'email'], { unique: true })
 export class User {
   id: string;
@@ -32,12 +29,6 @@ export class User {
 
   @BelongsTo(() => Tenant, 'tenant_id')
   tenant: Tenant;
-
-  @RefId({ nullable: true })
-  supervisor_id: string | null;
-
-  @BelongsTo(() => User, 'supervisor_id', { onDelete: 'SET NULL' })
-  supervisor: User | null;
 
   @Prop({ type: String, maxlength: 255, required: true })
   name: string;

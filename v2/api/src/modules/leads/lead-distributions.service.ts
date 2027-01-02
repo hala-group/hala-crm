@@ -12,7 +12,7 @@ import { NotificationCategory } from '../notifications/entities/notification.ent
 import { NotificationsService } from '../notifications/notifications.service';
 import type { SessionUser } from '../session/session.service';
 import { Tenant } from '../tenants/entities/tenant.entity';
-import { User, UserRole } from '../users/entities/user.entity';
+import { User } from '../users/entities/user.entity';
 import {
   CreateDistributionDto, DistributionFileDto, DistributionItemsDto, DistributionListDto, TransferQueueDto,
 } from './dto/lead-distribution.dto';
@@ -230,7 +230,7 @@ export class LeadDistributionsService {
 
   private async assertRecipient(tenantId: string, domainId: string, userId: string): Promise<User> {
     const user = await this.users.findOne({
-      where: { id: userId, tenant_id: tenantId, is_active: true, role: Not(UserRole.TECH_SUPPORT) },
+      where: { id: userId, tenant_id: tenantId, is_active: true },
     });
     if (!user) throw new BadRequestException('أحد الموظفين المحددين غير متاح لاستلام الأرقام');
     await this.domains.assertMember(tenantId, domainId, userId);

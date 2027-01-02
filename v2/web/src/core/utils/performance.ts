@@ -120,13 +120,8 @@ export function getRoleLabelAr(role: string | null | undefined): string {
   switch (role) {
     case 'admin':
       return 'مدير النظام';
-    case 'sales_supervisor':
-      return 'مشرف مبيعات';
     case 'sales_rep':
       return 'موظف مبيعات';
-    case 'tech_support':
-    case 'support':
-      return 'دعم فني';
     default:
       return role || 'موظف';
   }

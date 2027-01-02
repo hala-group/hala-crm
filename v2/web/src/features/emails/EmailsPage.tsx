@@ -4,7 +4,7 @@ import { apiErrorMessage } from '../../core/api/client';
 import { getEmails, getWaitingEmails, type EmailCustomer, type EmailItem, type WaitingEmail } from '../../core/api/emails.api';
 import { useAuth } from '../../core/context/AuthContext';
 import { useDomains } from '../../core/context/DomainContext';
-import { isAdminRole, isSupervisorRole } from '../../core/utils/permissions';
+import { isAdminRole } from '../../core/utils/permissions';
 import { Alert, Button, Modal, PageModule, Pagination } from '../../ui';
 import { CustomerEmailsModal } from './CustomerEmailsModal';
 import { CustomerPicker } from './CustomerPicker';
@@ -17,7 +17,7 @@ type Tab = 'linked' | 'waiting';
 export function EmailsPage() {
   const { user } = useAuth();
   const { version } = useDomains();
-  const canLink = isAdminRole(user?.role) || isSupervisorRole(user?.role);
+  const canLink = isAdminRole(user?.role);
   const [tab, setTab] = useState<Tab>('linked');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);

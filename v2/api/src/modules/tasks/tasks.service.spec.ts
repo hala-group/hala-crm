@@ -15,7 +15,6 @@ describe('tasks', () => {
   let service: TasksService;
   let tenant_id: string;
   let admin: User;
-  let supervisor: User;
   let rep: User;
   let stranger: User;
   let notified: object[];
@@ -34,8 +33,7 @@ describe('tasks', () => {
     );
     tenant_id = (await db.tenant()).id;
     admin = await db.user(tenant_id, { role: UserRole.ADMIN });
-    supervisor = await db.user(tenant_id, { role: UserRole.SALES_SUPERVISOR });
-    rep = await db.user(tenant_id, { supervisor_id: supervisor.id });
+    rep = await db.user(tenant_id);
     stranger = await db.user(tenant_id);
   });
   afterAll(() => db?.close());
@@ -50,27 +48,26 @@ describe('tasks', () => {
   it('keeps the tasks of a person to that person', async () => {
     const { id } = await add(rep, { title: 'private' });
     expect(await list(rep)).toEqual(['private']);
-    expect([await list(admin), await list(admin, 'given'), await list(supervisor)]).toEqual([[], [], []]);
-    for (const user of [admin, supervisor]) {
+    expect([await list(admin), await list(admin, 'given'), await list(stranger)]).toEqual([[], [], []]);
+    for (const user of [admin, stranger]) {
       await expect(change(user, id, { title: 'x' })).rejects.toThrow('غير موجودة');
       await expect(as(() => service.remove(tenant_id, session(user), id))).rejects.toThrow('غير موجودة');
     }
     expect([notified, logged]).toEqual([[], []]);
   });
 
-  it('lets managers give tasks, supervisors only to their team', async () => {
+  it('lets only administrators give tasks', async () => {
     await expect(add(rep, { user_id: stranger.id })).rejects.toThrow('لنفسك فقط');
-    await expect(add(supervisor, { user_id: stranger.id })).rejects.toThrow('فريقك');
     await expect(add(admin, { user_id: (await db.user((await db.tenant()).id)).id })).rejects.toThrow('غير موجود');
     const stopped = await db.user(tenant_id, { is_active: false });
     await expect(add(admin, { user_id: stopped.id })).rejects.toThrow('غير نشط');
 
-    const given = await add(supervisor, { title: 'call', user_id: rep.id });
-    expect(given).toMatchObject({ user_id: rep.id, user_name: rep.name, given_by: supervisor.name, can_edit: true });
+    const given = await add(admin, { title: 'call', user_id: rep.id });
+    expect(given).toMatchObject({ user_id: rep.id, user_name: rep.name, given_by: admin.name, can_edit: true });
     expect(await list(rep)).toEqual(['call']);
-    expect([await list(supervisor), await list(supervisor, 'given')]).toEqual([[], ['call']]);
+    expect([await list(admin), await list(admin, 'given')]).toEqual([[], ['call']]);
     expect(notified).toEqual([expect.objectContaining({ user_id: rep.id, description: 'call', reference_type: 'task' })]);
-    expect(logged).toEqual([expect.objectContaining({ user_id: supervisor.id, action: 'ASSIGN', entity_id: given.id })]);
+    expect(logged).toEqual([expect.objectContaining({ user_id: admin.id, action: 'ASSIGN', entity_id: given.id })]);
   });
 
   it('lets whoever was given a task only say whether it is done', async () => {

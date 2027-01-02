@@ -114,7 +114,7 @@ export function NewTeamChatModal({
         {mode === 'group' && (
           <TextField
             label="اسم المجموعة"
-            placeholder="مثال: فريق الدعم الفني أو مبيعات كاليفورنيا..."
+            placeholder="مثال: فريق التأشيرات أو مبيعات كاليفورنيا..."
             value={groupTitle}
             onChange={(e) => setGroupTitle(e.target.value)}
           />

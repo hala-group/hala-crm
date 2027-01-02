@@ -42,27 +42,25 @@ export class AttendanceController {
     return this.attendanceService.recordHeartbeat(user, dto.deviceId, ip);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @Get('report')
   @ApiOperation({ summary: 'Get attendance and tardiness report' })
   async getReport(
     @TenantId() tenantId: string,
     @Query() query: QueryAttendanceDto,
-    @CurrentUser() user: User,
   ) {
-    return this.attendanceService.getAttendanceReport(tenantId, query, user);
+    return this.attendanceService.getAttendanceReport(tenantId, query);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @Get('export')
   @ApiOperation({ summary: 'Export attendance report to Excel' })
   async exportExcel(
     @TenantId() tenantId: string,
     @Query() query: QueryAttendanceDto,
-    @CurrentUser() user: User,
     @Res() res: Response,
   ) {
-    const buffer = await this.attendanceService.exportExcel(tenantId, query, user);
+    const buffer = await this.attendanceService.exportExcel(tenantId, query);
     const filename = `attendance-report-${query.startDate || 'all'}-to-${query.endDate || 'all'}.xlsx`;
 
     res.set({

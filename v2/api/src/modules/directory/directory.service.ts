@@ -21,15 +21,13 @@ export class DirectoryService {
     private readonly auditLog: AuditLogService,
   ) {}
 
-  /** Sales employees see their own records; supervisors also those of their team and the ones nobody has. */
-  async visibleTo(tenantId: string, user: SessionUser): Promise<Where<DirectoryRecord>> {
-    const team = await this.teamOf(tenantId, user);
-    if (!team) return { tenant_id: tenantId };
-    return { tenant_id: tenantId, owner_id: In(user.role === UserRole.SALES_SUPERVISOR ? [...team, null] : team) };
+  /** Sales employees see their own records only. */
+  visibleTo(tenantId: string, user: SessionUser): Where<DirectoryRecord> {
+    return user.role === UserRole.ADMIN ? { tenant_id: tenantId } : { tenant_id: tenantId, owner_id: user.userId };
   }
 
   async search(tenantId: string, dto: DirectorySearchDto, user: SessionUser) {
-    const visible = await this.visibleTo(tenantId, user);
+    const visible = this.visibleTo(tenantId, user);
     const [[records, total], countries] = await Promise.all([
       this.records.findAndCount({
         where: { and: [visible, this.matching(dto, user)] },
@@ -80,29 +78,17 @@ export class DirectoryService {
     return { deleted: deleted.length };
   }
 
-  /** The employees must be able to open what they are given, and a supervisor only gives work to the own team. */
+  /** The employees must be able to open what they are given. */
   async assertOwners(tenantId: string, domainId: string, ownerIds: string[], user: SessionUser): Promise<void> {
     if (!ownerIds.length) return;
-    const team = await this.teamOf(tenantId, user);
-    if (team && ownerIds.some((id) => !team.includes(id)))
-      throw new ForbiddenException('يمكنك الإسناد لنفسك ولأعضاء فريقك فقط');
+    if (user.role !== UserRole.ADMIN && ownerIds.some((id) => id !== user.userId))
+      throw new ForbiddenException('يمكنك الإسناد لنفسك فقط');
     const active = await this.users.count({
-      where: {
-        tenant_id: tenantId, id: In(ownerIds), is_active: true,
-        role: In([UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP]),
-      },
+      where: { tenant_id: tenantId, id: In(ownerIds), is_active: true },
     });
     const members = await this.domains.membersAmong(tenantId, domainId, ownerIds);
     if (active !== ownerIds.length || members.size !== ownerIds.length)
-      throw new BadRequestException('يجب أن يكون كل موظف نشطاً في المبيعات وعضواً في مجال السجلات');
-  }
-
-  /** null = everyone. */
-  private async teamOf(tenantId: string, user: SessionUser): Promise<string[] | null> {
-    if (user.role === UserRole.ADMIN) return null;
-    if (user.role !== UserRole.SALES_SUPERVISOR) return [user.userId];
-    const team = await this.users.find({ where: { tenant_id: tenantId, supervisor_id: user.userId }, select: { id: true } });
-    return [user.userId, ...team.map(({ id }) => id)];
+      throw new BadRequestException('يجب أن يكون كل موظف نشطاً وعضواً في مجال السجلات');
   }
 
   private matching(dto: DirectoryFilterDto, user: SessionUser): Where<DirectoryRecord> {
@@ -125,7 +111,7 @@ export class DirectoryService {
   private async select(tenantId: string, dto: DirectorySelectionDto, user: SessionUser): Promise<DirectoryRecord[]> {
     const chosen: Where<DirectoryRecord> = dto.ids ? { kind: dto.kind, id: In(dto.ids) } : this.matching(dto, user);
     const records = await this.records.find({
-      where: { and: [await this.visibleTo(tenantId, user), chosen] },
+      where: { and: [this.visibleTo(tenantId, user), chosen] },
       select: { id: true, name: true, domain_id: true },
       order: NEWEST_FIRST,
       take: MAX_SELECTION + 1,

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { In, InjectRepository, LessThanOrEqual, MoreThanOrEqual, Repository, Where } from '../../database';
+import { InjectRepository, LessThanOrEqual, MoreThanOrEqual, Repository, Where } from '../../database';
 import { AttendanceRecord, AttendanceStatus } from './entities/attendance-record.entity';
 import { DEFAULT_TIMEZONE, DEFAULT_WORK_DAYS, Tenant } from '../tenants/entities/tenant.entity';
 import { UserDevice, UserDeviceStatus } from '../user-devices/entities/user-device.entity';
@@ -31,8 +31,6 @@ export class AttendanceService {
     private tenantRepo: Repository<Tenant>,
     @InjectRepository(UserDevice)
     private userDeviceRepo: Repository<UserDevice>,
-    @InjectRepository(User)
-    private userRepo: Repository<User>,
   ) {}
 
   /**
@@ -514,7 +512,6 @@ export class AttendanceService {
     startDate: string,
     endDate: string,
     query: QueryAttendanceDto,
-    scopedUserIds: string[],
     now: Date,
   ) {
     const where: Where<AttendanceRecord> = {
@@ -522,11 +519,10 @@ export class AttendanceService {
       shift_date: [MoreThanOrEqual(startDate), LessThanOrEqual(endDate)],
     };
     if (query.userId) where.user_id = query.userId;
-    else if (scopedUserIds.length > 0) where.user_id = In(scopedUserIds);
 
     const rawRecords = await this.attendanceRepo.find({
       where,
-      relations: { user: { supervisor: true } },
+      relations: { user: true },
       order: { shift_date: 'DESC', check_in_time: 'ASC' },
     });
     const excludeAdminsAndTest = query.excludeAdminsAndTest !== 'false';
@@ -559,40 +555,12 @@ export class AttendanceService {
   /**
    * Get Attendance Report and KPIs
    */
-  async getAttendanceReport(tenantId: string, query: QueryAttendanceDto, currentUser: User) {
+  async getAttendanceReport(tenantId: string, query: QueryAttendanceDto) {
     const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
     if (!tenant) throw new Error('Tenant not found');
 
     const now = new Date();
     const currentShift = this.resolveShiftInfo(tenant, now);
-
-    // Build user scope based on role (Permissions check)
-    let scopedUserIds: string[] = [];
-    const isSupervisor = currentUser.role === UserRole.SALES_SUPERVISOR || String(currentUser.role).toLowerCase() === 'sales_supervisor';
-    const isAdmin = currentUser.role === UserRole.ADMIN || String(currentUser.role).toLowerCase() === 'admin';
-
-    if (isSupervisor) {
-      // Supervisor sees ONLY their team members
-      const teamMembers = await this.userRepo.find({
-        where: { tenant_id: tenantId, supervisor_id: currentUser.id },
-        select: { id: true },
-      });
-      scopedUserIds = teamMembers.map((m) => m.id);
-      if (scopedUserIds.length === 0) {
-        scopedUserIds = ['non_existent_id'];
-      }
-    } else if (isAdmin) {
-      if (query.supervisorId) {
-        const teamMembers = await this.userRepo.find({
-          where: { tenant_id: tenantId, supervisor_id: query.supervisorId },
-          select: { id: true },
-        });
-        scopedUserIds = teamMembers.map((m) => m.id);
-      }
-    } else {
-      // Regular employees cannot access the report
-      throw new Error('Access denied: Attendance report is restricted to Admin and Supervisors only.');
-    }
 
     // Date range filter (default: last 7 shifts)
     let startDate = query.startDate;
@@ -611,7 +579,6 @@ export class AttendanceService {
       startDate,
       endDate,
       query,
-      scopedUserIds,
       now,
     );
 
@@ -631,8 +598,7 @@ export class AttendanceService {
         prevStart,
         prevEnd,
         query,
-        scopedUserIds,
-        now,
+          now,
       );
       if (prevRes.filtered.length > 0) {
         previousKpis = this.computeAttendanceKpis(prevRes.filtered);
@@ -665,8 +631,8 @@ export class AttendanceService {
   /**
    * Export Attendance Report to Excel (.xlsx)
    */
-  async exportExcel(tenantId: string, query: QueryAttendanceDto, currentUser: User): Promise<Buffer> {
-    const data = await this.getAttendanceReport(tenantId, query, currentUser);
+  async exportExcel(tenantId: string, query: QueryAttendanceDto): Promise<Buffer> {
+    const data = await this.getAttendanceReport(tenantId, query);
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Hala CRM';
     workbook.created = new Date();
@@ -699,7 +665,6 @@ export class AttendanceService {
     const headers = [
       'اسم الموظف',
       'الدور الوظيفي',
-      'المشرف المباشر',
       'تاريخ الوردية',
       'اليوم',
       'الدوام',
@@ -755,7 +720,6 @@ export class AttendanceService {
       const row = sheet.addRow([
         r.user?.name || 'غير معروف',
         r.user?.role || '-',
-        r.user?.supervisor?.name || '-',
         r.shift_date,
         r.day_name_ar || '',
         `${r.shift_start_time} - ${r.shift_end_time}`,
@@ -780,7 +744,6 @@ export class AttendanceService {
     sheet.columns = [
       { width: 22 },
       { width: 16 },
-      { width: 20 },
       { width: 14 },
       { width: 12 },
       { width: 15 },

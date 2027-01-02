@@ -18,8 +18,8 @@ import {
 
 describe('team-chat formatting helpers', () => {
   it('formats roles, file sizes, and durations cleanly', () => {
-    assert.equal(getTeamRoleLabel('sales_supervisor'), 'مشرف مبيعات');
-    assert.equal(getTeamRoleLabel('tech_support'), 'دعم فني');
+    assert.equal(getTeamRoleLabel('admin'), 'مدير النظام');
+    assert.equal(getTeamRoleLabel('sales_rep'), 'موظف مبيعات');
     assert.equal(formatTeamFileSize(1536), '1.5 KB');
     assert.equal(formatTeamFileSize(0), '');
     assert.equal(formatTeamFileSize(undefined), '');
@@ -44,7 +44,7 @@ describe('team-chat filtering, sorting, unread, and grouping', () => {
     {
       id: 'c2',
       isGroup: true,
-      title: 'فريق الدعم الفني',
+      title: 'فريق التأشيرات',
       otherUser: null,
       lastMessageText: 'تم الحل',
       lastMessageAt: '2026-12-02T11:30:00Z',

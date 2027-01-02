@@ -14,13 +14,13 @@ import { TenantId } from '../../common/decorators/tenant-id.decorator';
 @ApiTags('payments')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+@Roles(UserRole.ADMIN)
 @Controller('payments')
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
   @Post('search')
-  @ApiOperation({ summary: 'Search payments globally (e.g. for supervisors)' })
+  @ApiOperation({ summary: 'Search payments globally (Admin only)' })
   @ApiResponse({ status: 200, description: 'List of matching payments' })
   search(
     @TenantId() tenantId: string,

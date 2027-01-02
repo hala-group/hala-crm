@@ -1,7 +1,7 @@
 import { apiDownloadBlob, apiRequest } from './client';
 import { formatTeamMessagePreview, sortTeamConversations } from '../utils/team-chat';
 
-export type TeamRole = 'admin' | 'sales_supervisor' | 'sales_rep' | 'tech_support';
+export type TeamRole = 'admin' | 'sales_rep';
 export type TeamMessageType = 'text' | 'image' | 'file' | 'audio';
 
 export interface TeamMember {

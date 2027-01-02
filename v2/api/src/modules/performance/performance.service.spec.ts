@@ -15,7 +15,6 @@ describe('performance and dashboard figures', () => {
   let service: PerformanceService;
   let dashboard: DashboardService;
   let company: Tenant;
-  let supervisor: User;
   let solid: User;
   let small: User;
 
@@ -27,8 +26,7 @@ describe('performance and dashboard figures', () => {
     dashboard = new DashboardService(orders, leads, service, tenants);
 
     company = await db.tenant();
-    supervisor = await db.user(company.id, { role: UserRole.SALES_SUPERVISOR });
-    solid = await db.user(company.id, { name: 'Solid', supervisor_id: supervisor.id, created_at: ago(35) });
+    solid = await db.user(company.id, { name: 'Solid', created_at: ago(35) });
     small = await db.user(company.id, { name: 'Small' });
     const test = await db.user(company.id, { is_test_account: true });
 
@@ -96,14 +94,12 @@ describe('performance and dashboard figures', () => {
     expect(channelTrendPoints[5].secondaryValue).toBe(0);
   });
 
-  it('limits the figures to an employee, a period and the team of a supervisor', async () => {
+  it('limits the figures to an employee and a period', async () => {
     expect((await service.getKpis(company.id, { user_id: small.id })).totalRevenue).toBe(50);
     const period = { startDate: ago(12).toISOString(), endDate: ago(6).toISOString() };
     expect(await service.getKpis(company.id, period)).toMatchObject({ totalOrders: 0, totalLeads: 1 });
     const recent = { startDate: ago(5).toISOString(), endDate: ago(-1).toISOString() };
     expect((await service.getKpis(company.id, recent)).previousPeriod).toMatchObject({ conversionRate: 0 });
-    expect(await service.getKpis(company.id, {}, supervisor)).toMatchObject({ totalOrders: 2, totalLeads: 8 });
-    expect((await service.getLeaderboard(company.id, {}, supervisor)).map((row) => row.userName)).toEqual(['Solid']);
   });
 
   it('ranks employees by a score that is fair to small samples', async () => {

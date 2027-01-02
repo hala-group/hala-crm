@@ -298,12 +298,13 @@ describe('Google Drive', () => {
       expect(await textOf(sara, offer)).toMatchObject({ text: 'offer.txt' });
       await expect(textOf(sara, pay)).rejects.toThrow('غير موجود');
 
-      const manager = session(await db.user(tenant_id, { role: UserRole.SALES_SUPERVISOR }));
-      expect(await names(manager)).toEqual([]);
-      await allow(salaries, [{ user_id: manager.id, level: 'view' }]);
-      expect(await names(manager)).toEqual(['salaries']);
+      const other = session(await db.user(tenant_id));
+      await allow(sales, [{ user_id: sara.id, level: 'view' }]);
+      expect(await names(other)).toEqual([]);
+      await allow(salaries, [{ user_id: other.id, level: 'view' }]);
+      expect(await names(other)).toEqual(['salaries']);
       await allow(salaries, null);
-      expect(await names(manager)).toEqual([]);
+      expect(await names(other)).toEqual([]);
       expect(await names(sara, sales)).toContain('salaries');
     });
 

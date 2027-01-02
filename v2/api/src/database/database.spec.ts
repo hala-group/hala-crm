@@ -239,12 +239,22 @@ describe('the MongoDB layer', () => {
       expect(await customers.count({ where: { tenant_id: a.id } })).toBe(0);
     });
 
+    it('finds a value among others in a list', async () => {
+      const [first, second] = [await db.domain(a.id), await db.domain(a.id)];
+      const many = await db.customer(a.id, { domain_ids: [first.id, second.id], other_emails: ['one@x.test', 'two@x.test'] });
+      const found = async (where: object) => (await customers.find({ where: { tenant_id: a.id, ...where } })).map(({ id }) => id);
+      for (const where of [
+        { other_emails: 'two@x.test' }, { other_emails: In(['two@x.test', 'none']) }, { other_emails: Contains('two@') },
+        { domain_ids: second.id }, { domain_ids: In([second.id]) },
+      ]) expect(await found(where)).toEqual([many.id]);
+      for (const where of [{ other_emails: 'three@x.test' }, { domain_ids: In([many.id, 'x']) }, { domain_ids: 'x' }]) expect(await found(where)).toEqual([]);
+      expect(await found({ other_emails: Not(In(['two@x.test'])) })).not.toContain(many.id);
+    });
+
     it('and clears references to a deleted user', async () => {
       const boss = await db.user(a.id);
-      const member = await db.user(a.id, { supervisor_id: boss.id });
       const lead = await db.lead(a.id, (await db.customer(a.id)).id, { assigned_to: boss.id });
       await users.remove(boss);
-      expect((await users.findOne({ where: { id: member.id, tenant_id: a.id } }))!.supervisor_id).toBeNull();
       expect((await leads.findOne({ where: { id: lead.id, tenant_id: a.id } }))!.assigned_to).toBeNull();
     });
   });

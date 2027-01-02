@@ -44,7 +44,8 @@ export class SessionService {
       id: user.id,
       userId: user.id,
       email: user.email,
-      role: user.role,
+      // Any role that is not known, such as one that no longer exists, allows the least.
+      role: user.role === UserRole.ADMIN ? UserRole.ADMIN : UserRole.SALES_REP,
       tenantId: user.tenant_id,
       tenant_id: user.tenant_id,
       grants: await this.grantsOf(user),

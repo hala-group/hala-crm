@@ -1,4 +1,4 @@
-import { Prop } from '@nestjs/mongoose';
+import { Prop, type PropOptions } from '@nestjs/mongoose';
 import { SchemaTypes } from 'mongoose';
 import { BelongsTo, Entity, Hidden, InDomains, Index, RefId } from '../../../database/entity';
 import { TenantBaseEntity } from '../../../common/entities/tenant-base.entity';
@@ -47,6 +47,10 @@ export class EmailMailbox extends TenantBaseEntity {
 
   @Prop({ type: Boolean, default: true })
   is_active: boolean;
+
+  /** The employees who use it, besides administrators. Null: everyone in its domain. */
+  @Prop({ type: [SchemaTypes.ObjectId], default: null } as PropOptions)
+  user_ids: string[] | null;
 
   @Prop({ type: String, default: null })
   error: MailboxError | null;

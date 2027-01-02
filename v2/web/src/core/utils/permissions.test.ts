@@ -1,29 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  getDefaultHomeRoute,
-  hasAnyRole,
-  normalizeUserRole,
-} from './permissions.ts';
+import { hasAnyRole, isAdminRole, normalizeUserRole } from './permissions.ts';
 
 describe('permissions helpers', () => {
-  it('normalizes legacy supervisor and support aliases cleanly', () => {
-    assert.equal(normalizeUserRole('supervisor'), 'sales_supervisor');
-    assert.equal(normalizeUserRole('sales_supervisor'), 'sales_supervisor');
-    assert.equal(normalizeUserRole('support'), 'tech_support');
-    assert.equal(normalizeUserRole('ADMIN'), 'admin');
+  it('knows administrators and sales employees only', () => {
+    assert.equal(normalizeUserRole(' ADMIN '), 'admin');
+    for (const role of ['sales_rep', 'sales_supervisor', 'tech_support', 'administrator']) {
+      assert.equal(normalizeUserRole(role), 'sales_rep');
+      assert.equal(isAdminRole(role), false);
+    }
+    assert.equal(normalizeUserRole(null), '');
   });
 
-  it('checks allowed roles matching normalized role aliases', () => {
-    assert.equal(hasAnyRole('supervisor', ['admin', 'sales_supervisor']), true);
-    assert.equal(hasAnyRole('sales_rep', ['admin']), false);
-    assert.equal(hasAnyRole('tech_support', ['admin', 'sales_rep']), false);
-  });
-
-  it('picks default fallback home route per role', () => {
-    assert.equal(getDefaultHomeRoute('tech_support'), '/orders');
-    assert.equal(getDefaultHomeRoute('support'), '/orders');
-    assert.equal(getDefaultHomeRoute('sales_rep'), '/');
-    assert.equal(getDefaultHomeRoute('admin'), '/');
+  it('checks the allowed roles', () => {
+    assert.equal(hasAnyRole('admin', ['admin']), true);
+    assert.equal(hasAnyRole('sales_supervisor', ['admin']), false);
+    assert.equal(hasAnyRole(undefined, ['admin', 'sales_rep']), false);
+    assert.equal(hasAnyRole('sales_rep'), true);
   });
 });

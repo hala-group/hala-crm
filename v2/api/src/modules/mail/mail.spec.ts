@@ -11,6 +11,7 @@ import { EmailMailbox, EmailMessage } from '../emails/entities/email.entities';
 import { NotSentError } from '../emails/mail-transport';
 import type { InvoiceData } from '../pdf/invoice';
 import type { PdfService } from '../pdf/pdf.service';
+import { UserRole } from '../users/entities/user.entity';
 import { MailService } from './mail.service';
 
 const PASSWORD = 'secret of the test';
@@ -83,6 +84,20 @@ describe('invoices from a connected mailbox', () => {
     await expect(send('three')).rejects.toThrow('لم تُرسل هذه المحاولة');
     expect((await stored()).map(({ status, error }) => [status, error])).toEqual(
       expect.arrayContaining([['failed', 'not_reachable'], ['failed', 'rejected'], ['unknown', null]]));
+  });
+
+  it('offers a mailbox of chosen employees to them only, and always to invoices that leave by themselves', async () => {
+    const [chosen, other] = [(await db.user(tenant_id)).id, (await db.user(tenant_id)).id];
+    const usual = await box({ domain_id: mailbox.domain_id, from_address: 'private@hala.test', user_ids: [chosen] });
+    const defaultFor = async (user?: { role: UserRole; userId: string }) => {
+      const { mailboxes, default_id } = await service.senders(tenant_id, { invoice_mailbox_id: usual.id } as Domain, user);
+      expect(mailboxes.some(({ id }) => id === usual.id)).toBe(default_id !== null);
+      return default_id;
+    };
+    expect(await defaultFor({ role: UserRole.SALES_REP, userId: chosen })).toBe(usual.id);
+    expect(await defaultFor({ role: UserRole.SALES_REP, userId: other })).toBeNull();
+    expect(await defaultFor({ role: UserRole.ADMIN, userId: other })).toBe(usual.id);
+    expect(await defaultFor()).toBe(usual.id);
   });
 
   it('offers the mailboxes that work, and the usual one of the domain first', async () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emailStatus, fileSize, lastToAnswer, mailboxStatus } from './emails.ts';
+import { emailStatus, fileSize, lastToAnswer, mailboxStatus, mailboxUsers } from './emails.ts';
 
 test('says how a reply is doing, and nothing about e-mail that arrived', () => {
   assert.equal(emailStatus({ status: 'received', error: 'too_large' }), null);
@@ -17,6 +17,13 @@ test('says how a mailbox is doing', () => {
   assert.equal(mailboxStatus({ ...box, synced_at: '2026-01-01' }).label, 'متصل');
   assert.equal(mailboxStatus({ ...box, error: 'login' }).tone, 'critical');
   assert.equal(mailboxStatus({ ...box, error: 'login', is_active: false }).label, 'متوقف');
+});
+
+test('says who uses a mailbox', () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, index) => String(index));
+  assert.deepEqual([null, ids(0), ids(1), ids(2), ids(4), ids(12)].map(mailboxUsers), [
+    'كل موظفي المجال', 'مدير النظام فقط', 'موظف واحد', 'موظفان', '4 موظفين', '12 موظفاً',
+  ]);
 });
 
 test('answers the last e-mail that can be answered', () => {

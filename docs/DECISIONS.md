@@ -270,3 +270,15 @@
   - A contact that someone deletes at Google is not made again. When a customer is deleted in the CRM, the contact that the CRM made moves to the trash of Google Contacts.
   - Turning it off or disconnecting leaves the contacts at Google. Each contact carries the ID of the customer, so connecting again does not add them twice.
   - Google does not state its limits for requests in the pages that could be read, so the CRM sends one request at a time, new contacts in groups of up to 200, and goes on a minute later when Google asks it to wait.
+
+- **Two roles only: administrator and sales employee (2027-01-02), decided by the user, recorded before the work.** The specification and the earlier system also have a sales supervisor and technical support.
+  - Everyone who was a supervisor or in technical support becomes a sales employee when the update starts. Their customers, orders, tasks and history stay as they are. The former role of each is written to the activity log.
+  - What supervisors could do for a team is now for administrators only: import and assignment in the directory, import of leads and orders, payments, performance and attendance, the activity log, linking of e-mail, tasks for others, and moving the data of an employee.
+  - The direct supervisor of an employee and the filters by team are gone. The stored field stays in the database without being read, so that it can be brought back.
+  - What was shared with all supervisors or all of technical support (announcements, passwords, folders of Google Drive) is no longer shared with these roles. The activity log names each such record. It is not given to all sales employees instead, as that would show it to more people than before.
+  - Until an account has been changed, the API treats any role that it does not know as that of a sales employee, never as more.
+
+- **Employees of each mailbox (2027-01-02), asked for by the user, recorded before the work.** Not in the specification.
+  - A mailbox is used by everyone in its domain, as before, or only by the employees that an administrator chooses among them. Administrators always use all.
+  - Whoever does not use a mailbox does not see its e-mail and cannot answer or send from it, invoices included.
+  - Someone who leaves the domain loses the mailbox too, although chosen. Invoices that leave by themselves with a new order do not depend on this choice.

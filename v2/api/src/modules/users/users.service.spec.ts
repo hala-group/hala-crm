@@ -42,13 +42,13 @@ describe('UsersService', () => {
     await expect(service.create(tenantId, dto)).rejects.toThrow('Email already in use');
   });
 
-  it('lists the team of a supervisor, and only names to a sales employee', async () => {
-    const supervisor = await db.user(tenantId, { name: 'B', role: UserRole.SALES_SUPERVISOR });
-    const member = await db.user(tenantId, { name: 'A', supervisor_id: supervisor.id });
+  it('lists everyone to an administrator, and only names to a sales employee', async () => {
+    const boss = await db.user(tenantId, { name: 'B', role: UserRole.ADMIN });
+    const member = await db.user(tenantId, { name: 'A' });
     await db.user(tenantId, { name: 'C' });
-    const team = await service.findAllByTenant(tenantId, supervisor);
-    expect(team.map((user) => user.name)).toEqual(['A', 'B']);
-    expect(team[0].supervisor!.name).toBe('B');
+    const team = await service.findAllByTenant(tenantId, boss);
+    expect(team.map((user) => user.name)).toEqual(['A', 'B', 'C']);
+    expect(team[0].email).toBe(member.email);
     const names = await service.findAllByTenant(tenantId, member);
     expect(names).toHaveLength(3);
     expect(names[0]).not.toHaveProperty('email');

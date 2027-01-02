@@ -117,7 +117,7 @@ describe('performance utils', () => {
     assert.equal(getComplianceTone(92), 'positive');
     assert.equal(getComplianceTone(75), 'warning');
     assert.equal(getComplianceTone(60), 'critical');
-    assert.equal(getRoleLabelAr('sales_supervisor'), 'مشرف مبيعات');
+    assert.equal(getRoleLabelAr('sales_rep'), 'موظف مبيعات');
   });
 
   it('formats short device names and escapes CSV content with UTF-8 BOM', () => {
@@ -136,6 +136,6 @@ describe('performance utils', () => {
       535,
     );
     assert.equal(getNoteBeyondStatus('on_time', 0, 'حضور منضبط في الموعد'), null);
-    assert.equal(getNoteBeyondStatus('late', 20, 'إذن مسبق من المشرف'), 'إذن مسبق من المشرف');
+    assert.equal(getNoteBeyondStatus('late', 20, 'إذن مسبق من المدير'), 'إذن مسبق من المدير');
   });
 });

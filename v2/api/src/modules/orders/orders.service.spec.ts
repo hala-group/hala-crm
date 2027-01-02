@@ -165,8 +165,7 @@ describe('OrdersService', () => {
   });
 
   it('shows each role the orders it may see, and searches by customer', async () => {
-    const supervisor = await db.user(tenantId, { role: UserRole.SALES_SUPERVISOR });
-    const member = await db.user(tenantId, { supervisor_id: supervisor.id });
+    const member = await db.user(tenantId);
     const stranger = await db.user(tenantId);
     const second = await db.customer(tenantId, { name: 'Rami' });
     const assigned = await db.order(tenantId, customer.id, { assigned_to: member.id, order_number: 'A' });
@@ -176,7 +175,6 @@ describe('OrdersService', () => {
       (await service.search(tenantId, filter, user)).map((order) => order.order_number).sort();
 
     expect(await numbers(admin)).toEqual(['A', 'B', 'C']);
-    expect(await numbers(supervisor)).toEqual(['A', 'B']);
     expect(await numbers(member)).toEqual(['A', 'B']);
     expect(await numbers(stranger)).toEqual([]);
     expect(await numbers(admin, { query: 'rami' })).toEqual(['B', 'C']);
@@ -188,16 +186,13 @@ describe('OrdersService', () => {
   });
 
   it('gives work only to those the user may give it to', async () => {
-    const supervisor = await db.user(tenantId, { role: UserRole.SALES_SUPERVISOR });
-    const member = await db.user(tenantId, { supervisor_id: supervisor.id });
+    const member = await db.user(tenantId);
     const stranger = await db.user(tenantId);
     const sale = { customer_id: customer.id, items: twoItems() };
     expect((await service.create(tenantId, { ...sale, assigned_to: stranger.id }, member)).assigned_to).toBe(member.id);
-    await expect(service.create(tenantId, { ...sale, assigned_to: stranger.id }, supervisor)).rejects.toThrow('فريقك');
-    const { id } = await service.create(tenantId, { ...sale, assigned_to: member.id }, supervisor);
+    const { id } = await service.create(tenantId, { ...sale, assigned_to: member.id }, admin);
     await expect(service.update(tenantId, id, { assigned_to: stranger.id }, member)).rejects.toThrow(ForbiddenException);
-    await expect(service.update(tenantId, id, { assigned_to: stranger.id }, supervisor)).rejects.toThrow(ForbiddenException);
-    expect((await service.update(tenantId, id, { assigned_to: supervisor.id }, supervisor)).assigned_to).toBe(supervisor.id);
+    expect((await service.update(tenantId, id, { assigned_to: stranger.id }, admin)).assigned_to).toBe(stranger.id);
   });
 
   it('saves an edit with its items and customer as a whole, or not at all, and leaves payments alone', async () => {

@@ -1,4 +1,4 @@
-export type TeamRoleType = 'admin' | 'sales_supervisor' | 'sales_rep' | 'tech_support' | string;
+export type TeamRoleType = 'admin' | 'sales_rep' | string;
 export type TeamConversationScope = 'all' | 'direct' | 'groups';
 
 export const TEAM_CHAT_UNREAD_EVENT = 'hala:team-chat-unread-updated';
@@ -7,12 +7,8 @@ export function getTeamRoleLabel(role?: TeamRoleType): string {
   switch ((role || '').toLowerCase()) {
     case 'admin':
       return 'مدير النظام';
-    case 'sales_supervisor':
-      return 'مشرف مبيعات';
     case 'sales_rep':
       return 'موظف مبيعات';
-    case 'tech_support':
-      return 'دعم فني';
     default:
       return 'عضو فريق';
   }

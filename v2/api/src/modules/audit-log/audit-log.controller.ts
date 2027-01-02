@@ -16,25 +16,25 @@ export class AuditLogController {
   constructor(private readonly auditLogService: AuditLogService) {}
 
   @Post('search')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
-  @ApiOperation({ summary: 'البحث والفلترة في سجل العمليات (للأدمن والمشرف)' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'البحث والفلترة في سجل العمليات (للمدير)' })
   @ApiResponse({ status: 200, description: 'قائمة العمليات مع بيانات الترقيم' })
   async search(@Request() req: any, @Body() searchDto: SearchAuditLogsDto) {
-    return this.auditLogService.search(req.user.tenantId, searchDto, req.user);
+    return this.auditLogService.search(req.user.tenantId, searchDto);
   }
 
   @Get('stats')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'إحصائيات ملخصة لعمليات النظام' })
   async getStats(@Request() req: any) {
-    return this.auditLogService.getStats(req.user.tenantId, req.user);
+    return this.auditLogService.getStats(req.user.tenantId);
   }
 
   @Post('export')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'تصدير سجل العمليات المفلتر إلى ملف CSV' })
   async exportCsv(@Request() req: any, @Body() searchDto: SearchAuditLogsDto, @Res() res: Response) {
-    const csvData = await this.auditLogService.exportCsv(req.user.tenantId, searchDto, req.user);
+    const csvData = await this.auditLogService.exportCsv(req.user.tenantId, searchDto);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename=audit-logs.csv');
     return res.send(csvData);

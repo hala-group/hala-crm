@@ -131,12 +131,9 @@ export class TasksService {
 
   private async assertAssignable(tenant_id: string, user: SessionUser, userId: string): Promise<void> {
     if (userId === user.id) return;
-    const isManager = user.role === UserRole.ADMIN || user.role === UserRole.SALES_SUPERVISOR;
-    if (!isManager) throw new ForbiddenException('يمكنك إضافة المهام لنفسك فقط');
+    if (user.role !== UserRole.ADMIN) throw new ForbiddenException('يمكنك إضافة المهام لنفسك فقط');
     const target = await this.users.findOne({ where: { id: userId, tenant_id, is_active: true } });
     if (!target) throw new BadRequestException('الموظف غير موجود أو غير نشط');
-    if (user.role === UserRole.SALES_SUPERVISOR && target.supervisor_id !== user.id)
-      throw new ForbiddenException('يمكنك إسناد المهام لأعضاء فريقك فقط');
   }
 
   private announce(tenant_id: string, user: SessionUser, task: Task): void {

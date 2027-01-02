@@ -14,17 +14,15 @@ describe('directories', () => {
   let tenantId: string;
   let domain: Domain;
   let elsewhere: Domain;
-  let [admin, supervisor, rep, stranger, support]: User[] = [];
+  let [admin, rep, stranger]: User[] = [];
 
   beforeAll(async () => {
     api = await startTestApp();
     tenantId = (await api.db.tenant()).id;
     [domain, elsewhere] = [await api.db.mainDomain(tenantId), await api.db.domain(tenantId)];
     admin = await api.db.user(tenantId, { role: UserRole.ADMIN });
-    supervisor = await api.db.user(tenantId, { role: UserRole.SALES_SUPERVISOR });
-    rep = await api.db.user(tenantId, { supervisor_id: supervisor.id });
+    rep = await api.db.user(tenantId);
     stranger = await api.db.user(tenantId);
-    support = await api.db.user(tenantId, { role: UserRole.TECH_SUPPORT });
   });
   afterAll(() => api?.close());
   beforeEach(() => Promise.all([DirectoryRecord, DirectoryImport].map((entity) =>
@@ -56,7 +54,7 @@ describe('directories', () => {
 
   it('shows records by role, and searches in them', async () => {
     await store({ name: 'Mine', owner_id: rep.id, whatsapp: '+201001234567' });
-    await store({ name: 'Boss', owner_id: supervisor.id, country: 'السعودية' });
+    await store({ name: 'Boss', owner_id: admin.id, country: 'السعودية' });
     await store({ name: 'Other', owner_id: stranger.id });
     await store({ name: 'Free', email: 'info@free.test' });
     await store({ name: 'Far', domain_id: elsewhere.id });
@@ -64,12 +62,11 @@ describe('directories', () => {
 
     expect(await names(admin)).toEqual(['Boss', 'Far', 'Free', 'Mine', 'Other']);
     expect(await names(admin, { domain_id: elsewhere.id })).toEqual(['Far']);
-    expect(await names(supervisor)).toEqual(['Boss', 'Free', 'Mine']);
     expect(await names(rep)).toEqual(['Mine']);
-    expect((await post('search', support, { kind: COMPANY })).status).toBe(403);
-    expect(await names(supervisor, { owner: 'me' })).toEqual(['Boss']);
-    expect(await names(supervisor, { owner: 'unassigned' })).toEqual(['Free']);
-    expect(await names(supervisor, { owner: stranger.id })).toEqual([]);
+    expect(await names(admin, { owner: 'me' })).toEqual(['Boss']);
+    expect(await names(admin, { owner: 'unassigned' })).toEqual(['Far', 'Free']);
+    expect(await names(rep, { owner: 'unassigned' })).toEqual([]);
+    expect(await names(rep, { owner: stranger.id })).toEqual([]);
     expect(await names(admin, { query: '0100 123' })).toEqual(['Mine']);
     expect(await names(admin, { query: 'INFO@' })).toEqual(['Free']);
     expect(await names(admin, { query: '.*' })).toEqual([]);
@@ -84,10 +81,9 @@ describe('directories', () => {
     const ids = records.map(({ id }) => id);
     const body = { kind: COMPANY, ids, expected_count: 3 };
     expect((await post('assign', rep, { ...body, owner_ids: [rep.id] })).status).toBe(403);
-    expect((await post('assign', supervisor, { ...body, owner_ids: [stranger.id] })).status).toBe(403);
-    expect((await post('assign', admin, { ...body, owner_ids: [support.id] })).status).toBe(400);
+    expect((await post('assign', admin, { ...body, owner_ids: [domain.id] })).status).toBe(400);
     expect((await post('assign', admin, { ...body, expected_count: 2, owner_ids: [rep.id] })).status).toBe(409);
-    expect((await post('assign', supervisor, { ...body, owner_ids: [rep.id, supervisor.id] })).body).toEqual({ assigned: 3 });
+    expect((await post('assign', admin, { ...body, owner_ids: [rep.id, admin.id] })).body).toEqual({ assigned: 3 });
     expect((await names(rep)).length).toBe(2);
     await store({ name: 'Far', domain_id: elsewhere.id });
     expect((await post('assign', admin, { kind: COMPANY, expected_count: 4, owner_ids: [rep.id] })).status).toBe(400);
@@ -96,13 +92,13 @@ describe('directories', () => {
   });
 
   it('deletes exactly what was seen, within the reach of the user', async () => {
-    await store({ name: 'Mine', owner_id: rep.id });
-    const other = await store({ name: 'Other', owner_id: stranger.id });
+    const mine = await store({ name: 'Mine', owner_id: rep.id });
+    await store({ name: 'Other', owner_id: stranger.id });
     const remove = (user: User, body: object) => post('delete', user, { kind: COMPANY, ...body });
     expect((await remove(rep, { expected_count: 1 })).status).toBe(403);
-    expect((await remove(supervisor, { ids: [other.id], expected_count: 1 })).status).toBe(409);
-    expect((await remove(supervisor, { expected_count: 2 })).status).toBe(409);
-    expect((await remove(supervisor, { expected_count: 1 })).body).toEqual({ deleted: 1 });
+    expect((await remove(admin, { ids: [domain.id], expected_count: 1 })).status).toBe(409);
+    expect((await remove(admin, { expected_count: 1 })).status).toBe(409);
+    expect((await remove(admin, { ids: [mine.id], expected_count: 1 })).body).toEqual({ deleted: 1 });
     expect(await names(admin)).toEqual(['Other']);
   });
 
@@ -110,38 +106,36 @@ describe('directories', () => {
     const book = new ExcelJS.Workbook();
     book.addWorksheet('a').addRows([['الاسم', 'واتساب'], ['Omar', 201001234567]]);
     const excel = Buffer.from(await book.xlsx.writeBuffer());
-    const { body } = await post('imports/preview', supervisor, form(excel, { kind: 'individual', domain_id: domain.id }, 'أفراد.xlsx'));
+    const { body } = await post('imports/preview', admin, form(excel, { kind: 'individual', domain_id: domain.id }, 'أفراد.xlsx'));
     expect(body).toEqual({ headers: ['الاسم', 'واتساب'], samples: [{ row: 2, cells: ['Omar', '201001234567'] }] });
-    expect((await post('imports/preview', supervisor, form('x', { kind: COMPANY }, 'a.pdf'))).status).toBe(400);
+    expect((await post('imports/preview', admin, form('x', { kind: COMPANY }, 'a.pdf'))).status).toBe(400);
     expect((await preview(rep, ['A,B'])).status).toBe(403);
     expect((await preview(admin, ['A,B'], { domain_id: undefined, mapping: { name: 0 } })).status).toBe(400);
-    expect((await preview(supervisor, ['A,B'], { domain_id: elsewhere.id })).status).toBe(400);
-    expect((await preview(supervisor, ['A,B'], { mapping: 'x' })).status).toBe(400);
+    expect((await preview(admin, ['A,B'], { domain_id: tenantId })).status).toBe(400);
+    expect((await preview(admin, ['A,B'], { mapping: 'x' })).status).toBe(400);
   });
 
   it('marks invalid, repeated and known rows', async () => {
     await store({ name: 'Nile Co', country: 'مصر', whatsapp: '+201001234567', detail: 'Old' });
     await store({ name: 'Twin', country: 'مصر' });
     await store({ name: 'twin', country: 'مصر' });
-    await store({ name: 'Taken', country: 'مصر', owner_id: stranger.id });
-    const { body } = await preview(supervisor, [
-      'New,مصر,,,', 'NEW,مصر,,,', 'Renamed,مصر,Food,00201001234567,', 'TWIN,مصر,,,', 'Taken,مصر,,,', ',مصر,,0100,bad', 'New,قطر,,,',
+    const { body } = await preview(admin, [
+      'New,مصر,,,', 'NEW,مصر,,,', 'Renamed,مصر,Food,00201001234567,', 'TWIN,مصر,,,', ',مصر,,0100,bad', 'New,قطر,,,',
     ]);
     expect(body.rows.map(({ row, status }: any) => [row, status])).toEqual([
-      [2, 'new'], [3, 'duplicate'], [4, 'duplicate'], [5, 'ambiguous'], [6, 'invalid'], [7, 'invalid'], [8, 'new'],
+      [2, 'new'], [3, 'duplicate'], [4, 'duplicate'], [5, 'ambiguous'], [6, 'invalid'], [7, 'new'],
     ]);
     expect(body.rows[1].reason).toContain('الصف 2');
     expect(body.rows[2].matches[0].differences).toEqual([
       { field: 'اسم الشركة', current: 'Nile Co', imported: 'Renamed' }, { field: 'القطاع', current: 'Old', imported: 'Food' },
     ]);
     expect(body.rows[3].matches).toHaveLength(2);
-    expect(body.rows[4].matches).toEqual([]);
-    expect(await all()).toHaveLength(4);
+    expect(await all()).toHaveLength(3);
 
     // People may share a name, but need a number or an address.
     const people = { kind: 'individual', mapping: { name: 0, whatsapp: 3, email: 4 } };
     await store({ name: 'Omar', kind: DirectoryKind.INDIVIDUAL });
-    const { body: persons } = await preview(supervisor, ['Omar,,,,', 'Omar,,,,o@x.test', 'Omar,,,+97450000000,'], people);
+    const { body: persons } = await preview(admin, ['Omar,,,,', 'Omar,,,,o@x.test', 'Omar,,,+97450000000,'], people);
     expect(persons.rows.map(({ status }: any) => status)).toEqual(['invalid', 'new', 'new']);
   });
 
@@ -150,11 +144,11 @@ describe('directories', () => {
     const lines = ['Nile Co,مصر,Food,,A@B.test', 'One,قطر,,,', 'Two,مصر,,,', 'Three,مصر,,,', ',,,,x'];
     const decide = ({ status, matches }: any) =>
       status === 'invalid' ? { action: 'ignore' } : matches.length ? { action: 'update', record_id: matches[0].id } : create();
-    const { body, status, send } = await load(supervisor, lines, decide, [supervisor.id, rep.id], { country: 'مصر' });
+    const { body, status, send } = await load(admin, lines, decide, [admin.id, rep.id], { country: 'مصر' });
     expect([status, body]).toEqual([201, { created: 3, updated: 1, ignored: 1, assigned: 3 }]);
     const stored = await all();
     expect(stored.map(({ name, owner_id }) => [name, owner_id])).toEqual([
-      ['Nile Co', supervisor.id], ['One', null], ['Two', rep.id], ['Three', supervisor.id],
+      ['Nile Co', admin.id], ['One', null], ['Two', rep.id], ['Three', admin.id],
     ]);
     expect(stored[0]).toMatchObject({ id: known.id, detail: 'Food', email: 'a@b.test', notes: 'keep', source_name: 'شركات.csv' });
     // The answer was lost, and the browser asks again.
@@ -171,7 +165,7 @@ describe('directories', () => {
     expect(await attempt(['New,مصر,,,'], () => update)).toBe(400);
     expect(await attempt(['New,مصر,,,'], () => ({ action: 'nothing' }))).toBe(400);
     expect(await attempt(['New,مصر,,,'], create, [])).toBe(400);
-    expect(await attempt(['New,مصر,,,'], create, [support.id])).toBe(400);
+    expect(await attempt(['New,مصر,,,'], create, [domain.id])).toBe(400);
     expect(await attempt(['New,مصر,,,', 'More,مصر,,,'], create, [rep.id], { decisions: [{ row: 2, action: 'create' }] })).toBe(400);
 
     const { body: review } = await preview(admin, ['Fresh,مصر,,,']);

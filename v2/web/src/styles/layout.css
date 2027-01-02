@@ -102,6 +102,8 @@
   position: sticky;
   top: 0;
   height: 100vh;
+  /* Without the address bar of a phone, which would cover the user menu at the end. */
+  height: 100dvh;
   overflow: hidden;
   z-index: 50;
   transition: width 160ms ease;

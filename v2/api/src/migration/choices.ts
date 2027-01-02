@@ -23,7 +23,7 @@ export interface Choices {
 const EQUAL_ROLES: Record<string, UserRole> = {
   owner: UserRole.ADMIN,
   admin: UserRole.ADMIN,
-  supervisor: UserRole.SALES_SUPERVISOR,
+  supervisor: UserRole.SALES_REP,
   agent: UserRole.SALES_REP,
 };
 

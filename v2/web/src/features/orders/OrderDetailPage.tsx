@@ -68,7 +68,7 @@ export function OrderDetailPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const role = (user?.role || '').toLowerCase();
-  const canSelectAgent = role === 'admin' || role === 'sales_supervisor';
+  const canSelectAgent = role === 'admin';
   const canDeleteOrder = role === 'admin';
   const geoLookup = useGeoLookup();
   const { nameOf } = useDomains();

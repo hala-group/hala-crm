@@ -1,17 +1,18 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SecretBox } from '../../common/utils/secret-box.util';
-import { InjectRepository, Repository } from '../../database';
+import { In, InjectRepository, Repository } from '../../database';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import { DomainsService } from '../domains/domains.service';
+import { User } from '../users/entities/user.entity';
 import { cleanAddress } from './email-customers';
 import { CreateMailboxDto, UpdateMailboxDto } from './dto/email.dto';
 import { EmailMailbox, EmailMessage } from './entities/email.entities';
 
 const settingsOf = ({
-  domain_id, imap_host, imap_port, smtp_host, smtp_port, username, from_name, from_address, is_active,
-}: EmailMailbox) => ({ domain_id, imap_host, imap_port, smtp_host, smtp_port, username, from_name, from_address, is_active });
+  domain_id, imap_host, imap_port, smtp_host, smtp_port, username, from_name, from_address, is_active, user_ids,
+}: EmailMailbox) => ({ domain_id, imap_host, imap_port, smtp_host, smtp_port, username, from_name, from_address, is_active, user_ids });
 
 const viewOf = (mailbox: EmailMailbox) => ({
   id: mailbox.id, ...settingsOf(mailbox), error: mailbox.error, synced_at: mailbox.synced_at,
@@ -24,6 +25,7 @@ export class MailboxesService {
   constructor(
     @InjectRepository(EmailMailbox) private readonly mailboxes: Repository<EmailMailbox>,
     @InjectRepository(EmailMessage) private readonly messages: Repository<EmailMessage>,
+    @InjectRepository(User) private readonly users: Repository<User>,
     private readonly domains: DomainsService,
     private readonly auditLog: AuditLogService,
     private readonly config: ConfigService,
@@ -35,6 +37,7 @@ export class MailboxesService {
 
   async create(tenant_id: string, dto: CreateMailboxDto, actorId: string): Promise<MailboxView> {
     const domain_id = await this.domains.forNewRecord(tenant_id, dto.domain_id);
+    await this.assertEmployees(tenant_id, dto.user_ids);
     const mailbox = await this.mailboxes.save(this.mailboxes.create({
       ...dto, tenant_id, domain_id, from_address: cleanAddress(dto.from_address), password: this.encrypt(dto.password),
     }));
@@ -46,6 +49,7 @@ export class MailboxesService {
     const mailbox = await this.find(tenant_id, id);
     const old_values = settingsOf(mailbox);
     if (dto.domain_id && dto.domain_id !== mailbox.domain_id) await this.domains.forNewRecord(tenant_id, dto.domain_id);
+    await this.assertEmployees(tenant_id, dto.user_ids);
     const isChanged = (keys: (keyof ReturnType<typeof settingsOf>)[]) =>
       keys.some((key) => dto[key] !== undefined && dto[key] !== mailbox[key]);
     // Otherwise someone could have the stored password sent to a server of their own.
@@ -81,6 +85,11 @@ export class MailboxesService {
     const mailbox = await this.mailboxes.findOne({ where: { id, tenant_id } });
     if (!mailbox) throw new NotFoundException('صندوق البريد غير موجود');
     return mailbox;
+  }
+
+  private async assertEmployees(tenant_id: string, ids?: string[] | null): Promise<void> {
+    if (ids?.length && (await this.users.count({ where: { tenant_id, id: In(ids) } })) !== ids.length)
+      throw new BadRequestException('أحد الموظفين غير موجود');
   }
 
   private encrypt(password: string): string {

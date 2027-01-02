@@ -34,12 +34,12 @@ export class EmailsController {
 
   @Get()
   @ApiOperation({ summary: 'E-mail that arrived from customers the user may see' })
-  findLinked(@TenantId() tenantId: string, @Query() query: EmailListDto) {
-    return this.emails.findLinked(tenantId, query);
+  findLinked(@TenantId() tenantId: string, @Query() query: EmailListDto, @CurrentUser() user: SessionUser) {
+    return this.emails.findLinked(tenantId, query, user);
   }
 
   @Get('waiting')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'E-mail that belongs to no customer yet, with customers it may belong to' })
   findWaiting(@TenantId() tenantId: string, @Query() query: EmailListDto) {
     return this.emails.findWaiting(tenantId, query);
@@ -47,8 +47,8 @@ export class EmailsController {
 
   @Get('customers/:customerId')
   @ApiOperation({ summary: 'All e-mail exchanged with a customer, and the mailboxes a new message can leave from' })
-  findThread(@TenantId() tenantId: string, @Param('customerId', IsObjectIdPipe) customerId: string) {
-    return this.emails.findThread(tenantId, customerId);
+  findThread(@TenantId() tenantId: string, @Param('customerId', IsObjectIdPipe) customerId: string, @CurrentUser() user: SessionUser) {
+    return this.emails.findThread(tenantId, customerId, user);
   }
 
   @Post('customers/:customerId')
@@ -63,7 +63,7 @@ export class EmailsController {
 
   @Post(':id/link')
   @HttpCode(200)
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Link a waiting e-mail to a customer and remember its address' })
   @ApiResponse({ status: 200, description: 'How many e-mails from this address were linked' })
   link(@TenantId() tenantId: string, @Param('id', IsObjectIdPipe) id: string, @Body() dto: EmailLinkDto, @CurrentUser() user: SessionUser) {

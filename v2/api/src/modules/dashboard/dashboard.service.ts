@@ -20,7 +20,7 @@ export class DashboardService {
 
   async getSummary(tenantId: string, filter: DashboardFilterDto, user?: any) {
     // 1. Get Top-Level KPIs from PerformanceService
-    const kpis: any = await this.performanceService.getKpis(tenantId, { user_id: filter.user_id }, user);
+    const kpis: any = await this.performanceService.getKpis(tenantId, { user_id: filter.user_id });
 
     // Expiring orders count
     const now = new Date();

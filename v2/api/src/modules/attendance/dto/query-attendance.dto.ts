@@ -17,11 +17,6 @@ export class QueryAttendanceDto {
   @IsOptional()
   userId?: string;
 
-  @ApiPropertyOptional({ description: 'Filter by supervisor ID' })
-  @IsString()
-  @IsOptional()
-  supervisorId?: string;
-
   @ApiPropertyOptional({ description: 'Filter by status (on_time, late, absent, non_company_device, out_of_shift)' })
   @IsString()
   @IsOptional()

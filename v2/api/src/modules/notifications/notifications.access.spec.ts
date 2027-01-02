@@ -25,7 +25,6 @@ describe('notifications for administrators', () => {
       (await service.findForUser(tenantId, { id, role }, {})).map(({ title }) => title).sort();
 
     expect(await seenAs(UserRole.ADMIN)).toEqual(['absence', 'device_request', 'plain', 'task', 'user_device']);
-    for (const role of [UserRole.SALES_REP, UserRole.SALES_SUPERVISOR])
-      expect(await seenAs(role)).toEqual(['plain', 'task', 'user_device']);
+    expect(await seenAs(UserRole.SALES_REP)).toEqual(['plain', 'task', 'user_device']);
   });
 });

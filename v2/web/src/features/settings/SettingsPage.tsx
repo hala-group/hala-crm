@@ -59,7 +59,6 @@ import { ConfirmActionModal } from './modals/ConfirmActionModal';
 import { WhatsAppAccountModal } from './modals/IntegrationModals';
 import { WhatsAppLinkModal } from './modals/WhatsAppLinkModal';
 import {
-  AssignSupervisorModal,
   ChangeRoleModal,
   MemberDetailsDrawer,
   PermissionsMatrixDrawer,
@@ -124,7 +123,6 @@ const DEFAULT_USER_FORM: UserFormState = {
   password: '',
   phone: '',
   role: 'sales_rep',
-  supervisor_id: '',
   is_test_account: false,
   working_hours: null,
   domains: [],
@@ -203,8 +201,6 @@ export function SettingsPage() {
   const [selectedMember, setSelectedMember] = useState<TeamUser | null>(null);
   const [roleModalUser, setRoleModalUser] = useState<TeamUser | null>(null);
   const [roleModalSaving, setRoleModalSaving] = useState(false);
-  const [supervisorModalUser, setSupervisorModalUser] = useState<TeamUser | null>(null);
-  const [supervisorModalSaving, setSupervisorModalSaving] = useState(false);
 
   // ==================== COMPANY STATE ====================
   const [tenant, setTenant] = useState<TenantSettings | null>(null);
@@ -395,16 +391,6 @@ export function SettingsPage() {
   }, [activeTab, auditFilters, loadAuditData]);
 
   // ==================== TEAM HANDLERS ====================
-  const supervisorOptions = useMemo(
-    () => [
-      { value: '', label: 'بدون مشرف مباشر' },
-      ...users
-        .filter((u) => u.role === 'admin' || u.role === 'sales_supervisor')
-        .map((u) => ({ value: u.id, label: u.name })),
-    ],
-    [users],
-  );
-
   const companyHours = {
     work_days: tenant?.work_days?.length ? tenant.work_days : DEFAULT_COMPANY_FORM.work_days,
     start_time: (tenant?.shift_start_time || DEFAULT_COMPANY_FORM.shift_start_time).slice(0, 5),
@@ -428,7 +414,6 @@ export function SettingsPage() {
       password: '',
       phone: u.phone || '',
       role: u.role,
-      supervisor_id: u.supervisor_id || '',
       is_test_account: Boolean(u.is_test_account),
       working_hours: u.working_hours ?? null,
       domains: null,
@@ -476,7 +461,6 @@ export function SettingsPage() {
           email: userForm.email.trim(),
           role: userForm.role,
           phone: userForm.phone.trim() || null,
-          supervisor_id: userForm.role === 'sales_rep' ? userForm.supervisor_id || null : null,
           is_test_account: userForm.is_test_account,
           working_hours: userForm.role === 'admin' ? null : userForm.working_hours,
         });
@@ -491,10 +475,6 @@ export function SettingsPage() {
           password: userForm.password,
           role: userForm.role,
           phone: userForm.phone.trim() || undefined,
-          supervisor_id:
-            userForm.role === 'sales_rep' && userForm.supervisor_id
-              ? userForm.supervisor_id
-              : null,
           is_test_account: userForm.is_test_account,
           working_hours: userForm.role === 'admin' ? null : userForm.working_hours,
         });
@@ -564,22 +544,6 @@ export function SettingsPage() {
       setError('تعذر تعديل الدور الوظيفي.');
     } finally {
       setRoleModalSaving(false);
-    }
-  };
-
-  const handleSaveSupervisor = async (u: TeamUser, supervisorId: string | null) => {
-    setSupervisorModalSaving(true);
-    setError(null);
-    try {
-      const updated = await updateUser(u.id, { supervisor_id: supervisorId });
-      setUsers((prev) => prev.map((item) => (item.id === u.id ? updated : item)));
-      setSelectedMember((prev) => (prev?.id === u.id ? updated : prev));
-      setSupervisorModalUser(null);
-      flashNotice(`تم تحديث المشرف المباشر لـ ${u.name}.`);
-    } catch {
-      setError('تعذر تعيين المشرف المباشر.');
-    } finally {
-      setSupervisorModalSaving(false);
     }
   };
 
@@ -938,15 +902,6 @@ export function SettingsPage() {
     }
   };
 
-  const selectedMemberSupervisor = useMemo(() => {
-    if (!selectedMember) return null;
-    if (selectedMember.supervisor?.name) return selectedMember.supervisor.name;
-    if (selectedMember.supervisor_id) {
-      return users.find((u) => u.id === selectedMember.supervisor_id)?.name || null;
-    }
-    return null;
-  }, [selectedMember, users]);
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
       <header className="settings-page-header">
@@ -1004,7 +959,6 @@ export function SettingsPage() {
           onSelectUser={setSelectedMember}
           onCreateUser={openCreateUser}
           onChangeRole={setRoleModalUser}
-          onAssignSupervisor={setSupervisorModalUser}
           onOpenReassign={(sourceId) => {
             setReassignSourceId(sourceId);
             setReassignOpen(true);
@@ -1099,7 +1053,6 @@ export function SettingsPage() {
         editingUser={editingUser}
         form={userForm}
         onChange={setUserForm}
-        supervisorOptions={supervisorOptions}
         accounts={whatsappAccounts}
         companyHours={companyHours}
         saving={userSaving}
@@ -1125,11 +1078,9 @@ export function SettingsPage() {
       <MemberDetailsDrawer
         user={selectedMember}
         companyHours={companyHours}
-        supervisorName={selectedMemberSupervisor}
         onClose={() => setSelectedMember(null)}
         onEditUser={openEditUser}
         onChangeRole={setRoleModalUser}
-        onAssignSupervisor={setSupervisorModalUser}
         onOpenReassign={(sourceId) => {
           setReassignSourceId(sourceId);
           setReassignOpen(true);
@@ -1148,14 +1099,6 @@ export function SettingsPage() {
         saving={roleModalSaving}
         onClose={() => setRoleModalUser(null)}
         onSave={handleSaveRole}
-      />
-
-      <AssignSupervisorModal
-        user={supervisorModalUser}
-        supervisorOptions={supervisorOptions}
-        saving={supervisorModalSaving}
-        onClose={() => setSupervisorModalUser(null)}
-        onSave={handleSaveSupervisor}
       />
 
       <ReassignDataModal

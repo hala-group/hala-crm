@@ -6,7 +6,7 @@ import { deleteTask, getTasks, updateTask, type Task, type TaskStatus, type Task
 import { getUsers, type TeamUser } from '../../core/api/users.api';
 import { useAuth } from '../../core/context/AuthContext';
 import { formatArabicDateTime } from '../../core/utils/format';
-import { isAdminRole, isSupervisorRole } from '../../core/utils/permissions';
+import { isAdminRole } from '../../core/utils/permissions';
 import { colorHex, dayLabel, TASK_GROUPS, taskGroup, TASKS_CHANGED_EVENT, timeLabel } from '../../core/utils/tasks';
 import { GoogleCalendarCard } from '../../layout/components/GoogleCalendarCard';
 import { Alert, Badge, Button, Checkbox, PageModule } from '../../ui';
@@ -32,7 +32,7 @@ export function TasksPage() {
   const request = useRef(0);
 
   const userId = user?.id ?? '';
-  const isManager = isAdminRole(user?.role) || isSupervisorRole(user?.role);
+  const isManager = isAdminRole(user?.role);
 
   const load = useCallback(async () => {
     const current = ++request.current;

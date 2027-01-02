@@ -26,7 +26,7 @@ describe('presence', () => {
 
   const start = (since: Date) => {
     const attendance = new AttendanceService(
-      db.repository(AttendanceRecord), db.repository(Tenant), db.repository(UserDevice), db.repository(User),
+      db.repository(AttendanceRecord), db.repository(Tenant), db.repository(UserDevice),
     );
     const created = new PresenceService(db.repository(Tenant), db.repository(User), attendance, {
       create: async (tenant_id: string, values: object) => void told.push({ tenant_id, ...values } as never),
@@ -147,7 +147,7 @@ describe('presence', () => {
       .format(new Date(now.getTime() + hours * 3_600_000));
     const own = await db.user(id, { working_hours: { work_days: ['monday'], start_time: clock(-1), end_time: clock(5) } });
     const attendance = new AttendanceService(
-      db.repository(AttendanceRecord), db.repository(Tenant), db.repository(UserDevice), db.repository(User),
+      db.repository(AttendanceRecord), db.repository(Tenant), db.repository(UserDevice),
     );
     for (const user of [own, rep]) {
       await db.repository(UserDevice).save(db.repository(UserDevice).create({
@@ -163,7 +163,7 @@ describe('presence', () => {
     // A later change leaves the day as it was.
     await db.repository(User).update({ id: own.id, tenant_id: id }, { working_hours: null });
     const day = of(own).shift_date;
-    const report = await attendance.getAttendanceReport(id, { startDate: day, endDate: day, userId: own.id }, admin);
+    const report = await attendance.getAttendanceReport(id, { startDate: day, endDate: day, userId: own.id });
     expect(report.records).toMatchObject([{ status: AttendanceStatus.LATE, shift_start_time: clock(-1) }]);
   });
 

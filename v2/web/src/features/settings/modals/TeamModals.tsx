@@ -8,7 +8,6 @@ import {
   ShieldBan,
   ShieldCheck,
   Trash2,
-  UserCheck,
   UserCog,
   XCircle,
 } from 'lucide-react';
@@ -61,7 +60,6 @@ export interface UserFormState {
   password: string;
   phone: string;
   role: string;
-  supervisor_id: string;
   is_test_account: boolean;
   /** null for the hours of the company. */
   working_hours: WorkingHours | null;
@@ -74,7 +72,6 @@ export function UserFormModal({
   editingUser,
   form,
   onChange,
-  supervisorOptions,
   accounts,
   companyHours,
   saving,
@@ -86,7 +83,6 @@ export function UserFormModal({
   editingUser: TeamUser | null;
   form: UserFormState;
   onChange: (updater: (prev: UserFormState) => UserFormState) => void;
-  supervisorOptions: Array<{ value: string; label: string }>;
   accounts: WhatsAppAccountItem[];
   companyHours: WorkingHours;
   saving: boolean;
@@ -149,14 +145,6 @@ export function UserFormModal({
           onChange={(val) => onChange((p) => ({ ...p, role: val }))}
           options={ROLE_OPTIONS}
         />
-        {form.role === 'sales_rep' && (
-          <Select
-            label="المشرف المباشر"
-            value={form.supervisor_id}
-            onChange={(val) => onChange((p) => ({ ...p, supervisor_id: val }))}
-            options={supervisorOptions}
-          />
-        )}
         <div className="settings-modal-stack" style={{ gap: 8 }} role="group" aria-label="المجالات والأرقام">
           <span className="domain-row-title">المجالات والأرقام</span>
           {form.role === 'admin' ? (
@@ -271,62 +259,6 @@ export function ChangeRoleModal({
   );
 }
 
-export function AssignSupervisorModal({
-  user,
-  supervisorOptions,
-  saving,
-  onClose,
-  onSave,
-}: {
-  user: TeamUser | null;
-  supervisorOptions: Array<{ value: string; label: string }>;
-  saving: boolean;
-  onClose: () => void;
-  onSave: (user: TeamUser, supervisorId: string | null) => Promise<void>;
-}) {
-  const [supervisorId, setSupervisorId] = useState('');
-
-  useEffect(() => {
-    if (user) setSupervisorId(user.supervisor_id || '');
-  }, [user]);
-
-  const filteredOptions = useMemo(
-    () => supervisorOptions.filter((opt) => !user || opt.value !== user.id),
-    [supervisorOptions, user],
-  );
-
-  return (
-    <Modal
-      open={Boolean(user)}
-      onClose={saving ? () => {} : onClose}
-      title="تعيين المشرف المباشر"
-      subtitle={user ? `${user.name} (${user.email})` : undefined}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            إلغاء
-          </Button>
-          <Button
-            variant="primary"
-            loading={saving}
-            onClick={() => user && void onSave(user, supervisorId || null)}
-          >
-            حفظ المشرف
-          </Button>
-        </>
-      }
-    >
-      <Select
-        label="المشرف المباشر"
-        value={supervisorId}
-        onChange={setSupervisorId}
-        options={filteredOptions}
-        searchable={filteredOptions.length > 6}
-      />
-    </Modal>
-  );
-}
-
 export function ResetPasswordModal({
   user,
   newPassword,
@@ -374,11 +306,9 @@ export function ResetPasswordModal({
 export function MemberDetailsDrawer({
   user,
   companyHours,
-  supervisorName,
   onClose,
   onEditUser,
   onChangeRole,
-  onAssignSupervisor,
   onOpenReassign,
   onResetPassword,
   onToggleTestAccount,
@@ -387,11 +317,9 @@ export function MemberDetailsDrawer({
 }: {
   user: TeamUser | null;
   companyHours: WorkingHours;
-  supervisorName: string | null;
   onClose: () => void;
   onEditUser: (u: TeamUser) => void;
   onChangeRole: (u: TeamUser) => void;
-  onAssignSupervisor: (u: TeamUser) => void;
   onOpenReassign: (userId: string) => void;
   onResetPassword: (u: TeamUser) => void;
   onToggleTestAccount: (u: TeamUser) => void;
@@ -463,10 +391,6 @@ export function MemberDetailsDrawer({
             <span className="settings-meta-v">{ROLE_LABELS[user.role] || user.role}</span>
           </div>
           <div>
-            <span className="settings-meta-k">المشرف المباشر</span>
-            <span className="settings-meta-v">{supervisorName || 'غير محدد'}</span>
-          </div>
-          <div>
             <span className="settings-meta-k">رقم الهاتف</span>
             <span className="settings-meta-v" dir="ltr">
               {user.phone || '—'}
@@ -509,17 +433,6 @@ export function MemberDetailsDrawer({
           >
             <UserCog size={15} />
             <span>تعديل الدور</span>
-          </button>
-          <button
-            type="button"
-            className="settings-drawer-action-item"
-            onClick={() => {
-              onClose();
-              onAssignSupervisor(user);
-            }}
-          >
-            <UserCheck size={15} />
-            <span>تعيين المشرف</span>
           </button>
           <button
             type="button"
@@ -579,12 +492,9 @@ export function PermissionsMatrixDrawer({
 }) {
   const [features, setFeatures] = useState<PermissionFeatureRow[]>(INITIAL_PERMISSION_FEATURES);
 
-  const toggleRolePerm = (
-    key: string,
-    roleKey: 'supervisorAllowed' | 'salesAllowed' | 'supportAllowed',
-  ) => {
+  const toggleSales = (key: string) => {
     setFeatures((prev) =>
-      prev.map((f) => (f.key === key ? { ...f, [roleKey]: !f[roleKey] } : f)),
+      prev.map((f) => (f.key === key ? { ...f, salesAllowed: !f.salesAllowed } : f)),
     );
   };
 
@@ -606,9 +516,7 @@ export function PermissionsMatrixDrawer({
             <TableRow>
               <TableHeaderCell>الميزة / الصلاحية</TableHeaderCell>
               <TableHeaderCell align="center">مدير</TableHeaderCell>
-              <TableHeaderCell align="center">مشرف</TableHeaderCell>
               <TableHeaderCell align="center">مبيعات</TableHeaderCell>
-              <TableHeaderCell align="center">دعم فني</TableHeaderCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -625,24 +533,20 @@ export function PermissionsMatrixDrawer({
                     <CheckCircle2 size={17} style={{ color: 'var(--stripe-positive-dot)' }} />
                   </span>
                 </TableCell>
-                {(['supervisorAllowed', 'salesAllowed', 'supportAllowed'] as const).map(
-                  (colKey) => (
-                    <TableCell key={colKey} align="center">
-                      <button
-                        type="button"
-                        className="settings-perm-toggle"
-                        onClick={() => toggleRolePerm(feat.key, colKey)}
-                        aria-label={`تبديل ${feat.nameAr}`}
-                      >
-                        {feat[colKey] ? (
-                          <CheckCircle2 size={17} style={{ color: 'var(--stripe-positive-dot)' }} />
-                        ) : (
-                          <XCircle size={17} style={{ color: 'var(--stripe-keyline-strong)' }} />
-                        )}
-                      </button>
-                    </TableCell>
-                  ),
-                )}
+                <TableCell align="center">
+                  <button
+                    type="button"
+                    className="settings-perm-toggle"
+                    onClick={() => toggleSales(feat.key)}
+                    aria-label={`تبديل ${feat.nameAr}`}
+                  >
+                    {feat.salesAllowed ? (
+                      <CheckCircle2 size={17} style={{ color: 'var(--stripe-positive-dot)' }} />
+                    ) : (
+                      <XCircle size={17} style={{ color: 'var(--stripe-keyline-strong)' }} />
+                    )}
+                  </button>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

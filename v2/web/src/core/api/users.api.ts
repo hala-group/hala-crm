@@ -14,13 +14,7 @@ export interface TeamUser {
   phone?: string | null;
   avatar_url?: string | null;
   status?: string;
-  role: 'admin' | 'sales_supervisor' | 'sales_rep' | 'tech_support' | string;
-  supervisor_id?: string | null;
-  supervisor?: {
-    id: string;
-    name: string;
-    email?: string;
-  } | null;
+  role: 'admin' | 'sales_rep' | string;
   is_active: boolean;
   is_test_account?: boolean;
   /** Null while the hours of the company apply. */

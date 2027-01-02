@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PaginatedResult } from '../../common/dto/pagination.dto';
-import { Contains, In, InjectRepository, Not, Repository, Where } from '../../database';
+import { acrossDomains, Contains, In, InjectRepository, Not, Repository, Where } from '../../database';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { AuditLogAction } from '../audit-log/entities/audit-log.entity';
 import { addToDomain } from '../customers/customer-domains';
@@ -10,6 +10,7 @@ import { UserRole } from '../users/entities/user.entity';
 import { cleanAddress, customersWithEmail, MAX_OTHER_EMAILS } from './email-customers';
 import { EmailListDto, EmailReplyDto, NewEmailDto } from './dto/email.dto';
 import { EmailMailbox, EmailMessage } from './entities/email.entities';
+import { mayUse } from './mailbox-access';
 
 const LIST_TEXT = 2_000;
 const MAX_THREAD = 300;
@@ -21,8 +22,7 @@ const PUBLIC_PROVIDERS = new Set([
   'proton.me', 'protonmail.com', 'gmx.com', 'mail.com', 'yandex.com', 'zoho.com',
 ]);
 
-export const canLinkEmails = ({ role }: Pick<SessionUser, 'role'>): boolean =>
-  role === UserRole.ADMIN || role === UserRole.SALES_SUPERVISOR;
+export const canLinkEmails = ({ role }: Pick<SessionUser, 'role'>): boolean => role === UserRole.ADMIN;
 
 const messageView = ({ customer, sender, mailbox, attachments, ...message }: EmailMessage) => ({
   id: message.id,
@@ -58,8 +58,8 @@ export class EmailsService {
   ) {}
 
   /** E-mail that arrived from known customers, the newest first. */
-  async findLinked(tenant_id: string, query: EmailListDto): Promise<PaginatedResult<EmailView>> {
-    return this.page({ tenant_id, direction: 'in', customer_id: Not(null) }, query);
+  async findLinked(tenant_id: string, query: EmailListDto, user: SessionUser): Promise<PaginatedResult<EmailView>> {
+    return this.page({ ...(await this.visibleTo(tenant_id, user)), direction: 'in', customer_id: Not(null) }, query);
   }
 
   /** E-mail from addresses that belong to no customer, or to several. */
@@ -71,14 +71,14 @@ export class EmailsService {
     return { data: data.map((message) => ({ ...message, ...known.get(message.from_address)! })), meta };
   }
 
-  /** The whole exchange with one customer, the oldest first. */
-  async findThread(tenant_id: string, customer_id: string) {
+  /** The exchange with one customer through the mailboxes of the user, the oldest first. */
+  async findThread(tenant_id: string, customer_id: string, user: SessionUser) {
     const customer = await this.findCustomer(tenant_id, customer_id);
     const messages = await this.messages.find({
-      where: { tenant_id, customer_id }, order: { sent_at: 'DESC' }, take: MAX_THREAD,
+      where: { ...(await this.visibleTo(tenant_id, user)), customer_id }, order: { sent_at: 'DESC' }, take: MAX_THREAD,
       relations: { mailbox: true, sender: true },
     });
-    return { customer: customerView(customer), senders: await this.sendersFor(customer), data: messages.reverse().map(messageView) };
+    return { customer: customerView(customer), senders: await this.sendersFor(customer, user), data: messages.reverse().map(messageView) };
   }
 
   /** Says whose an e-mail is, and remembers the address for the next one. */
@@ -103,7 +103,7 @@ export class EmailsService {
 
   /** Stores the reply; the engine sends it. The recipient is always the one who wrote the e-mail. */
   async reply(tenant_id: string, id: string, dto: EmailReplyDto, user: SessionUser): Promise<EmailView> {
-    const original = await this.messages.findOne({ where: { id, tenant_id }, relations: { mailbox: true } });
+    const original = await this.messages.findOne({ where: { ...(await this.visibleTo(tenant_id, user)), id }, relations: { mailbox: true } });
     if (!original?.customer_id) throw new NotFoundException('الرسالة غير موجودة');
     if (original.direction !== 'in' || !original.from_address.includes('@')) throw new BadRequestException('لا يمكن الرد على هذه الرسالة');
     return this.queue({
@@ -116,7 +116,7 @@ export class EmailsService {
   async write(tenant_id: string, customerId: string, dto: NewEmailDto, user: SessionUser): Promise<EmailView> {
     const customer = await this.findCustomer(tenant_id, customerId);
     const mailbox = await this.mailboxes.findOne({ where: { id: dto.mailbox_id, tenant_id } });
-    if (!mailbox || !customer.domain_ids.includes(mailbox.domain_id)) throw new NotFoundException('صندوق البريد غير متاح لهذا العميل');
+    if (!mailbox || !mayUse(mailbox, user) || !customer.domain_ids.includes(mailbox.domain_id)) throw new NotFoundException('صندوق البريد غير متاح لهذا العميل');
     const to = cleanAddress(dto.to);
     return this.queue({
       mailbox, key: `new:${dto.client_id}`, text: dto.text, customer_id: customer.id, domain_id: mailbox.domain_id, to, subject: dto.subject,
@@ -160,12 +160,19 @@ export class EmailsService {
 
   /** The file of an e-mail that the user may open: the original, or an attachment by its place in the list. */
   async findFile(tenant_id: string, id: string, index: number | null, user: SessionUser): Promise<{ file: string; name: string }> {
-    const message = await this.messages.findOne({ where: { id, tenant_id } });
+    const message = await this.messages.findOne({ where: { ...(await this.visibleTo(tenant_id, user)), id } });
     const isVisible = message && (message.customer_id || canLinkEmails(user));
     if (isVisible && index === null && message.source_file) return { file: message.source_file, name: `email-${id}.eml` };
     const attachment = isVisible && index !== null ? message.attachments[index] : undefined;
     if (!attachment) throw new NotFoundException('الملف غير موجود');
     return attachment;
+  }
+
+  /** E-mail of the mailboxes that the user may use. It can be in another domain than its mailbox, which may have moved. */
+  private async visibleTo(tenant_id: string, user: SessionUser): Promise<Where<EmailMessage>> {
+    const chosen = await acrossDomains(() => this.mailboxes.find({ where: { tenant_id, user_ids: Not(null) } }));
+    const closed = chosen.filter((mailbox) => !mayUse(mailbox, user)).map(({ id }) => id);
+    return { tenant_id, ...(closed.length ? { mailbox_id: Not(In(closed)) } : {}) };
   }
 
   private async page(where: Where<EmailMessage>, { page, pageSize }: EmailListDto): Promise<PaginatedResult<EmailView>> {
@@ -192,9 +199,9 @@ export class EmailsService {
   }
 
   /** Mailboxes that a new message to the customer can leave from. */
-  private async sendersFor({ tenant_id, domain_ids }: Customer) {
+  private async sendersFor({ tenant_id, domain_ids }: Customer, user: SessionUser) {
     const mailboxes = await this.mailboxes.find({ where: { tenant_id, is_active: true, domain_id: In(domain_ids) }, order: { created_at: 'ASC' } });
-    return mailboxes.map(({ id, from_address, domain_id }) => ({ id, from_address, domain_id }));
+    return mailboxes.filter((mailbox) => mayUse(mailbox, user)).map(({ id, from_address, domain_id }) => ({ id, from_address, domain_id }));
   }
 
   private async remember(customer: Customer, address: string): Promise<void> {

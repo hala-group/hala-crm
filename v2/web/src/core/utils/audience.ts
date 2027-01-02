@@ -16,9 +16,7 @@ export const NOBODY: Audience = { everyone: false, user_ids: [], roles: [], doma
 export const EVERYONE: AudienceOption = { value: 'all', label: 'كل الموظفين' };
 
 const ROLES: AudienceOption[] = [
-  { value: 'role:sales_supervisor', label: 'كل مشرفي المبيعات' },
   { value: 'role:sales_rep', label: 'كل موظفي المبيعات' },
-  { value: 'role:tech_support', label: 'كل الدعم الفني' },
   { value: 'role:admin', label: 'كل المدراء' },
 ];
 

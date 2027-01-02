@@ -21,7 +21,7 @@ export class DashboardController {
     @CurrentUser() user: any,
     @Query() filter: DashboardFilterDto,
   ) {
-    if (user && (user.role === 'sales_rep' || user.role === 'tech_support')) {
+    if (user && user.role === 'sales_rep') {
       filter.user_id = user.userId || user.id;
     }
     return this.dashboardService.getSummary(tenantId, filter, user);

@@ -10,7 +10,7 @@ describe('what administrators give to some employees', () => {
   let api: Awaited<ReturnType<typeof startTestApp>>;
   let admin: User;
   let inDomain: User;
-  let support: User;
+  let second: User;
   let other: User;
   let domain_id: string;
   const key = process.env.WHATSAPP_ENCRYPTION_KEY;
@@ -21,7 +21,7 @@ describe('what administrators give to some employees', () => {
     const tenant_id = (await api.db.tenant()).id;
     admin = await api.db.user(tenant_id, { role: UserRole.ADMIN });
     inDomain = await api.db.user(tenant_id, { name: 'Member' }, false);
-    support = await api.db.user(tenant_id, { name: 'Support', role: UserRole.TECH_SUPPORT }, false);
+    second = await api.db.user(tenant_id, { name: 'Second' }, false);
     other = await api.db.user(tenant_id, { name: 'Other' }, false);
     domain_id = (await api.db.domain(tenant_id)).id;
     await api.db.member(tenant_id, domain_id, inDomain.id);
@@ -36,7 +36,7 @@ describe('what administrators give to some employees', () => {
   /** The names of those, among all users, who find `id` in the list. */
   const finders = async (path: string, id: string) => {
     const found: string[] = [];
-    for (const user of [inDomain, support, other])
+    for (const user of [inDomain, second, other])
       if ((await send('GET', path, user)).body.some((item: { id: string }) => item.id === id)) found.push(user.name);
     return found;
   };
@@ -46,7 +46,7 @@ describe('what administrators give to some employees', () => {
       ['GET', '/calendar/google'], ['POST', '/calendar/google/start'], ['POST', '/calendar/google/finish'], ['DELETE', '/calendar/google'],
       ['POST', '/drive/google/start'], ['DELETE', '/drive/google/contacts'],
     ] as const)
-      for (const user of [inDomain, support]) expect((await send(method, path, user, method === 'GET' ? undefined : {})).status).toBe(403);
+      expect((await send(method, path, inDomain, method === 'GET' ? undefined : {})).status).toBe(403);
   });
 
   it('lets only administrators write', async () => {
@@ -60,8 +60,10 @@ describe('what administrators give to some employees', () => {
     const text = { title: 'عطلة', text: 'غداً عطلة' };
     expect((await send('POST', '/announcements', admin, text)).status).toBe(400);
     expect((await send('POST', '/announcements', admin, { ...text, user_ids: [domain_id] })).status).toBe(400);
-    const { body: { id } } = await send('POST', '/announcements', admin, { ...text, domain_ids: [domain_id], roles: ['tech_support'] });
-    expect(await finders('/announcements/current', id)).toEqual(['Member', 'Support']);
+    const { body: { id } } = await send('POST', '/announcements', admin, { ...text, domain_ids: [domain_id], user_ids: [second.id] });
+    for (const role of ['tech_support', 'sales_supervisor'])
+      expect((await send('POST', '/announcements', admin, { ...text, roles: [role] })).status).toBe(400);
+    expect(await finders('/announcements/current', id)).toEqual(['Member', 'Second']);
     expect((await send('GET', '/announcements/current', admin)).body).toEqual([]);
 
     const notices = async (user: User) =>
@@ -74,12 +76,18 @@ describe('what administrators give to some employees', () => {
     expect(await notices(inDomain)).toMatchObject([{ status: 'read' }]);
     const recipients = async () => (await send('GET', '/announcements', admin)).body[0].recipients;
     expect(await recipients()).toEqual([
-      { id: inDomain.id, name: 'Member', read_at: expect.any(String) }, { id: support.id, name: 'Support', read_at: null },
+      { id: inDomain.id, name: 'Member', read_at: expect.any(String) }, { id: second.id, name: 'Second', read_at: null },
     ]);
 
     await send('PUT', `/announcements/${id}`, admin, { ...text, domain_ids: [domain_id], user_ids: [other.id] });
     expect(await finders('/announcements/current', id)).toEqual(['Member', 'Other']);
-    expect([(await notices(support)).length, (await notices(other)).length, (await notices(inDomain)).length]).toEqual([0, 1, 1]);
+    expect([(await notices(second)).length, (await notices(other)).length, (await notices(inDomain)).length]).toEqual([0, 1, 1]);
+
+    await send('PUT', `/announcements/${id}`, admin, { ...text, user_ids: [second.id, other.id] });
+    expect(await finders('/announcements/current', id)).toEqual(['Second', 'Other']);
+
+    await send('PUT', `/announcements/${id}`, admin, { ...text, roles: ['admin', 'sales_rep'] });
+    expect(await finders('/announcements/current', id)).toEqual(['Member', 'Second', 'Other']);
 
     await send('PUT', `/announcements/${id}`, admin, { ...text, everyone: true, expires_at: new Date(Date.now() - 1000).toISOString() });
     expect(await finders('/announcements/current', id)).toEqual([]);

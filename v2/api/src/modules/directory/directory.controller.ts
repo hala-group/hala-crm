@@ -19,7 +19,7 @@ const oneFile = () => FileInterceptor('file', { limits: { fileSize: IMPORT_MAX_B
 @ApiTags('directory')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
+@Roles(UserRole.ADMIN)
 @Controller('directory')
 export class DirectoryController {
   constructor(
@@ -30,7 +30,7 @@ export class DirectoryController {
   // Addresses of requests are logged, so what is searched for stays out of them.
   @Post('search')
   @HttpCode(200)
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP)
+  @Roles(UserRole.ADMIN, UserRole.SALES_REP)
   @ApiOperation({ summary: 'Companies or individuals that the user may see' })
   @ApiResponse({ status: 200, description: 'One page, and all countries of the directory to filter by' })
   search(@TenantId() tenantId: string, @Body() dto: DirectorySearchDto, @CurrentUser() user: SessionUser) {

@@ -10,7 +10,7 @@ import {
   Where,
 } from '../../database';
 import { AuditLog, AuditLogAction } from './entities/audit-log.entity';
-import { User, UserRole } from '../users/entities/user.entity';
+import { User } from '../users/entities/user.entity';
 import { DEFAULT_TIMEZONE, Tenant } from '../tenants/entities/tenant.entity';
 import { CreateAuditLogDto } from './dto/create-audit-log.dto';
 import { SearchAuditLogsDto } from './dto/search-audit-logs.dto';
@@ -104,16 +104,6 @@ export class AuditLogService {
     { description: Contains('إلغاء') },
   ];
 
-  /** Supervisors only see what they and their team did. */
-  private async visibleTo(tenantId: string, currentUser?: any): Promise<Where<AuditLog>> {
-    if (String(currentUser?.role).toLowerCase() !== UserRole.SALES_SUPERVISOR) return { tenant_id: tenantId };
-    const teamMembers = await this.userRepository.find({
-      where: { tenant_id: tenantId, supervisor_id: currentUser.id },
-      select: { id: true },
-    });
-    return { tenant_id: tenantId, user_id: In([currentUser.id, ...teamMembers.map((m) => m.id)]) };
-  }
-
   async log(tenantId: string, dto: CreateAuditLogDto): Promise<AuditLog | null> {
     try {
       // Short-window deduplication guard (prevents double-click / duplicate submit duplicates)
@@ -155,10 +145,9 @@ export class AuditLogService {
   async search(
     tenantId: string,
     searchDto: SearchAuditLogsDto,
-    currentUser?: any,
   ): Promise<PaginatedResult<AuditLog>> {
     const tz = await this.getTenantTimezone(tenantId);
-    const conditions: Where<AuditLog>[] = [await this.visibleTo(tenantId, currentUser)];
+    const conditions: Where<AuditLog>[] = [{ tenant_id: tenantId }];
 
     if (searchDto.search?.trim()) {
       const matches = Contains(searchDto.search.trim());
@@ -235,7 +224,7 @@ export class AuditLogService {
     };
   }
 
-  async getStats(tenantId: string, currentUser?: any): Promise<AuditLogStats> {
+  async getStats(tenantId: string): Promise<AuditLogStats> {
     const tz = await this.getTenantTimezone(tenantId);
     const now = new Date();
     const todayStr = this.getZonedDateStr(now, tz);
@@ -245,7 +234,7 @@ export class AuditLogService {
     const weekAgoStr = this.getZonedDateStr(sevenDaysAgoRef, tz);
     const weekStartUtc = this.zonedWallTimeToUtc(weekAgoStr, 0, 0, 0, 0, tz);
 
-    const visible = await this.visibleTo(tenantId, currentUser);
+    const visible = { tenant_id: tenantId };
     const today = { ...visible, created_at: MoreThanOrEqual(todayStartUtc) };
     const count = (where: Where<AuditLog>) => this.auditLogRepository.count({ where });
 
@@ -278,11 +267,10 @@ export class AuditLogService {
   async exportCsv(
     tenantId: string,
     searchDto: SearchAuditLogsDto,
-    currentUser?: any,
   ): Promise<string> {
     searchDto.page = 1;
     searchDto.pageSize = 1000;
-    const result = await this.search(tenantId, searchDto, currentUser);
+    const result = await this.search(tenantId, searchDto);
 
     const headers = ['التاريخ والوقت', 'الموظف', 'الدور', 'القسم', 'نوع الإجراء', 'الكيان', 'الوصف', 'عنوان IP'];
     const rows: string[] = [headers.join(',')];

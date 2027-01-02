@@ -137,7 +137,6 @@ export async function createUser(dto: {
   password: string;
   role: string;
   phone?: string;
-  supervisor_id?: string | null;
   is_test_account?: boolean;
   working_hours?: WorkingHours | null;
 }): Promise<TeamUser> {
@@ -154,7 +153,6 @@ export async function updateUser(
     email?: string;
     role?: string;
     phone?: string | null;
-    supervisor_id?: string | null;
     is_test_account?: boolean;
     working_hours?: WorkingHours | null;
   },

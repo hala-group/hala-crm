@@ -286,7 +286,7 @@ describe('moving the data of the current system', () => {
     expect((await run('verify')).problems).toEqual({});
     expect(await fingerprint()).toBe(before);
 
-    await runAsSystem(() => target.repository(User).update({ id: String(ids.agent) }, { role: UserRole.SALES_SUPERVISOR }));
+    await runAsSystem(() => target.repository(User).update({ id: String(ids.agent) }, { role: UserRole.ADMIN }));
     await old.db!.collection('messages').updateOne({ _id: first }, { $set: { status: 'read' } });
     await add('messages', message({ text: 'two' }));
     const stale = await run('verify');
@@ -296,7 +296,7 @@ describe('moving the data of the current system', () => {
     expect((await run('copy')).problems).toEqual({});
     expect((await run('verify')).problems).toEqual({});
     expect((await stored(Message)).map(({ status }) => status).sort()).toEqual(['delivered', 'read']);
-    expect((await one(User, ids.agent)).role).toBe('sales_supervisor');
+    expect((await one(User, ids.agent)).role).toBe('admin');
     expect(await stored(DomainMember)).toHaveLength(2);
   });
 

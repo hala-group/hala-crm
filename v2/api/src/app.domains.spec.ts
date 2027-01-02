@@ -38,7 +38,7 @@ describe('two domains of one company', () => {
   /** Works in both domains, but in "visas" with none of its numbers. */
   let both: User;
   let nobody: User;
-  let supervisor: User;
+  let colleague: User;
   let tenantId: string;
   const sockets: Socket[] = [];
 
@@ -49,14 +49,12 @@ describe('two domains of one company', () => {
     tenantId = visas.tenant_id;
     software = await fillCompany(api.db, 'SOFTMARK', tenantId);
     admin = visas.admin;
-    both = await api.db.user(tenantId, { name: 'both', role: UserRole.TECH_SUPPORT }, false);
+    both = await api.db.user(tenantId, { name: 'both' }, false);
     await api.db.member(tenantId, visas.domain.id, both.id, []);
     await api.db.member(tenantId, software.domain.id, both.id);
-    nobody = await api.db.user(tenantId, { name: 'nobody', role: UserRole.TECH_SUPPORT }, false);
-    supervisor = await api.db.user(tenantId, { name: 'supervisor', role: UserRole.SALES_SUPERVISOR }, false);
-    await api.db.member(tenantId, visas.domain.id, supervisor.id);
-    for (const rep of [visas.rep, software.rep])
-      await api.request('PATCH', `/users/${rep.id}`, admin, { supervisor_id: supervisor.id });
+    nobody = await api.db.user(tenantId, { name: 'nobody' }, false);
+    colleague = await api.db.user(tenantId, { name: 'colleague' }, false);
+    await api.db.member(tenantId, visas.domain.id, colleague.id);
   });
   afterEach(() => sockets.splice(0).forEach((socket) => socket.disconnect()));
   afterAll(() => api?.close());
@@ -103,8 +101,8 @@ describe('two domains of one company', () => {
   };
 
   it('shows each user the lists, searches and reports of their own domains only', async () => {
-    const [byAdmin, byRep, byOther, bySupervisor, byNobody] = await Promise.all(
-      [admin, visas.rep, software.rep, supervisor, nobody].map((user) => seenBy(user)),
+    const [byAdmin, byRep, byOther, byNobody] = await Promise.all(
+      [admin, visas.rep, software.rep, nobody].map((user) => seenBy(user)),
     );
     expect(byAdmin.VISAMARK.toSorted()).toEqual(byAdmin.SOFTMARK.toSorted());
     expect(byAdmin.VISAMARK).toEqual(expect.arrayContaining([
@@ -118,18 +116,13 @@ describe('two domains of one company', () => {
     ]));
     expect(byOther.VISAMARK).toEqual([]);
     expect(byOther.SOFTMARK.toSorted()).toEqual(byRep.VISAMARK.toSorted());
-    // The team of the supervisor also works in the other domain, but the supervisor does not.
-    expect(bySupervisor.SOFTMARK).toEqual([]);
-    expect(bySupervisor.VISAMARK).toEqual(expect.arrayContaining([
-      '/directory/search', '/emails', '/emails/waiting', '/leads', '/orders', '/payments/search', '/service-reports', '/service-reports/records?metric=leads', '/service-reports/records?metric=orders',
-    ]));
     expect(byNobody).toEqual({ VISAMARK: [], SOFTMARK: [] });
   }, 60_000);
 
   it('hides conversations of a domain from its members without the number', async () => {
     const seen = await seenBy(both);
-    expect(seen.SOFTMARK).toEqual(expect.arrayContaining(['/orders', '/inbox/conversations', '/inbox/labels', '/whatsapp/accounts']));
-    expect(seen.VISAMARK).toEqual(expect.arrayContaining(['/orders', '/customers']));
+    expect(seen.SOFTMARK).toEqual(expect.arrayContaining(['/customers', '/inbox/conversations', '/inbox/labels', '/whatsapp/accounts']));
+    expect(seen.VISAMARK).toContain('/customers');
     expect(seen.VISAMARK).not.toContain('/inbox/conversations');
     expect(seen.VISAMARK).not.toContain('/inbox/labels');
     expect(seen.VISAMARK).not.toContain('/whatsapp/accounts');
@@ -172,7 +165,7 @@ describe('two domains of one company', () => {
     const opened: string[] = [];
     for (const { method, path } of routes) {
       const target = path.replace(/:(\w+)/g, (_, parameter: string) => records[recordFor(path, parameter)]?.id ?? 'x');
-      for (const user of [visas.rep, supervisor]) {
+      for (const user of [visas.rep, colleague]) {
         const { status, text } = await send(method, target, user, method === 'GET' ? undefined : {});
         if (status < 400 || status >= 500 || text.includes('SOFTMARK')) opened.push(`${status} ${method} ${path} ${user.role}`);
       }
@@ -340,31 +333,31 @@ describe('two domains of one company', () => {
       (await send('GET', '/inbox/conversations', user)).body.data.find((item: Conversation) => item.id === id)?.assignee;
 
     expect(await choices(visas.rep)).toEqual([visas.rep.id]);
-    // The other member of the team does not work in this domain.
-    expect(await choices(supervisor)).toEqual([visas.rep.id, supervisor.id].toSorted());
+    expect(await choices(colleague)).toEqual([colleague.id]);
     // "both" works in the domain, but not with its number.
     const all = await choices(admin);
-    expect(all).toEqual(expect.arrayContaining([admin.id, visas.rep.id, supervisor.id]));
+    expect(all).toEqual(expect.arrayContaining([admin.id, visas.rep.id, colleague.id]));
     expect(all).not.toEqual(expect.arrayContaining([both.id]));
     expect(all).not.toEqual(expect.arrayContaining([software.rep.id]));
 
     expect(await assign(both, both.id)).toBe(404);
     expect(await assign(admin, both.id)).toBe(400);
-    expect(await assign(visas.rep, supervisor.id)).toBe(400);
+    expect(await assign(visas.rep, colleague.id)).toBe(400);
     expect((await send('POST', `${path}/assign`, admin, {})).status).toBe(400);
 
     const socket = await connect(visas.rep);
     const update = new Promise<Conversation>((resolve) => socket.once('conversation_updated', resolve));
-    expect(await assign(admin, supervisor.id)).toBe(201);
-    expect(await update).toMatchObject({ id, assigned_to: supervisor.id, assignee: { id: supervisor.id, name: 'supervisor' } });
+    expect(await assign(admin, colleague.id)).toBe(201);
+    expect(await update).toMatchObject({ id, assigned_to: colleague.id, assignee: { id: colleague.id, name: 'colleague' } });
     // Still shown to the others, who cannot take it away.
-    expect(await seenAssignee(visas.rep)).toEqual({ id: supervisor.id, name: 'supervisor' });
+    expect(await seenAssignee(visas.rep)).toEqual({ id: colleague.id, name: 'colleague' });
     expect(await choices(visas.rep)).toBe(false);
     expect(await assign(visas.rep, visas.rep.id)).toBe(403);
     expect(await assign(visas.rep, null)).toBe(403);
-    await vi.waitFor(async () => expect((await send('GET', '/notifications/my-notifications', supervisor)).text).toContain(id));
+    await vi.waitFor(async () => expect((await send('GET', '/notifications/my-notifications', colleague)).text).toContain(id));
 
-    expect(await assign(supervisor, visas.rep.id)).toBe(201);
+    expect(await assign(colleague, null)).toBe(201);
+    expect(await assign(visas.rep, visas.rep.id)).toBe(201);
     expect(await assign(visas.rep, null)).toBe(201);
     expect(await seenAssignee(admin)).toBeNull();
   });
@@ -403,7 +396,7 @@ describe('two domains of one company', () => {
   describe('managing domains', () => {
     it('lets only administrators manage them', async () => {
       const id = visas.domain.id;
-      for (const user of [visas.rep, supervisor, both])
+      for (const user of [visas.rep, colleague, both])
         for (const [method, path] of [
           ['POST', '/domains'], ['GET', `/domains/${id}`], ['PATCH', `/domains/${id}`], ['DELETE', `/domains/${id}`],
           ['POST', `/domains/${id}/image`], ['POST', `/domains/${id}/services`], ['PUT', `/domains/${id}/members/${user.id}`],

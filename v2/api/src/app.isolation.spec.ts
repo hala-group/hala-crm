@@ -147,7 +147,7 @@ describe('two companies in one database', () => {
   });
 
   it('never sends password hashes', async () => {
-    for (const path of ['/users', '/users/supervisors', '/leads', '/orders', '/team-chat/conversations'])
+    for (const path of ['/users', '/leads', '/orders', '/team-chat/conversations'])
       expect((await api.request('GET', path, own.admin)).text).not.toMatch(/password_hash|refresh_token/);
   });
 });

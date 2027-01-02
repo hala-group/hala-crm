@@ -49,7 +49,7 @@ export class OrdersController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP)
+  @Roles(UserRole.ADMIN, UserRole.SALES_REP)
   @ApiOperation({ summary: 'Create a new order' })
   @ApiResponse({ status: 201, description: 'Order created successfully' })
   create(
@@ -72,8 +72,8 @@ export class OrdersController {
   }
 
   @Get('historical-template')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
-  @ApiOperation({ summary: 'Download standard Excel template for historical orders import (Admin & Supervisor)' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Download standard Excel template for historical orders import (Admin only)' })
   async downloadHistoricalTemplate(@TenantId() tenantId: string, @Res() res: Response) {
     const buffer = await this.ordersService.generateHistoricalExcelTemplate(tenantId);
     res.setHeader(
@@ -128,7 +128,7 @@ export class OrdersController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP)
+  @Roles(UserRole.ADMIN, UserRole.SALES_REP)
   @ApiOperation({ summary: 'Edit an existing order and its customer and items' })
   @ApiResponse({ status: 200, description: 'Updated order details' })
   updateFull(
@@ -235,8 +235,8 @@ export class OrdersController {
   }
 
   @Post('bulk-import-historical')
-  @Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR)
-  @ApiOperation({ summary: 'Bulk import legacy/historical orders from Excel file (Admin & Supervisor only)' })
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Bulk import legacy/historical orders from Excel file (Admin only)' })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(
     FileInterceptor('file', {

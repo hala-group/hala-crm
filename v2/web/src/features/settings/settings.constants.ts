@@ -10,20 +10,16 @@ export type SettingsTab =
 
 export const ROLE_OPTIONS = [
   { value: 'admin', label: 'مدير النظام' },
-  { value: 'sales_supervisor', label: 'مشرف مبيعات' },
   { value: 'sales_rep', label: 'موظف مبيعات' },
-  { value: 'tech_support', label: 'دعم فني' },
 ];
 
 export const ROLE_LABELS: Record<string, string> = {
   admin: 'مدير النظام',
-  sales_supervisor: 'مشرف مبيعات',
   sales_rep: 'موظف مبيعات',
-  tech_support: 'دعم فني',
 };
 
 export const ROLE_DESCRIPTIONS: Array<{
-  id: 'admin' | 'sales_supervisor' | 'sales_rep' | 'tech_support';
+  id: 'admin' | 'sales_rep';
   title: string;
   description: string;
   tone: 'info' | 'positive' | 'neutral' | 'warning';
@@ -35,22 +31,10 @@ export const ROLE_DESCRIPTIONS: Array<{
     tone: 'info',
   },
   {
-    id: 'sales_supervisor',
-    title: 'مشرف مبيعات',
-    description: 'توزيع العملاء المحتملين، متابعة أداء الفريق، وتقارير الحضور والمحادثات.',
-    tone: 'warning',
-  },
-  {
     id: 'sales_rep',
     title: 'موظف مبيعات',
     description: 'إدارة المحادثات المباشرة، إنشاء وتجديد الطلبات، ومتابعة العملاء المحالين.',
     tone: 'neutral',
-  },
-  {
-    id: 'tech_support',
-    title: 'دعم فني',
-    description: 'متابعة الطلبات وتحديث حالتها والرد على العملاء وحل مشكلاتهم.',
-    tone: 'positive',
   },
 ];
 
@@ -59,9 +43,7 @@ export interface PermissionFeatureRow {
   nameAr: string;
   categoryAr: string;
   adminAllowed: boolean;
-  supervisorAllowed: boolean;
   salesAllowed: boolean;
-  supportAllowed: boolean;
 }
 
 export const INITIAL_PERMISSION_FEATURES: PermissionFeatureRow[] = [
@@ -70,54 +52,42 @@ export const INITIAL_PERMISSION_FEATURES: PermissionFeatureRow[] = [
     nameAr: 'عرض لوحة التحكم والإحصائيات الرئيسية',
     categoryAr: 'لوحة التحكم والتقارير',
     adminAllowed: true,
-    supervisorAllowed: true,
     salesAllowed: true,
-    supportAllowed: true,
   },
   {
     key: 'leads_manage',
     nameAr: 'إدارة وتوزيع العملاء المحتملين (Leads)',
     categoryAr: 'العملاء والطلبات',
     adminAllowed: true,
-    supervisorAllowed: true,
     salesAllowed: true,
-    supportAllowed: false,
   },
   {
     key: 'orders_create',
     nameAr: 'إنشاء الطلبات وتجديد الخدمات (Orders)',
     categoryAr: 'العملاء والطلبات',
     adminAllowed: true,
-    supervisorAllowed: true,
     salesAllowed: true,
-    supportAllowed: true,
   },
   {
     key: 'team_manage',
     nameAr: 'إدارة أعضاء الفريق والصلاحيات والترقيات',
     categoryAr: 'الإدارة والأمان',
     adminAllowed: true,
-    supervisorAllowed: false,
     salesAllowed: false,
-    supportAllowed: false,
   },
   {
     key: 'integrations_manage',
     nameAr: 'إدارة أرقام واتساب وربطها',
     categoryAr: 'إعدادات النظام والربط',
     adminAllowed: true,
-    supervisorAllowed: false,
     salesAllowed: false,
-    supportAllowed: false,
   },
   {
     key: 'audit_log_view',
     nameAr: 'استعراض سجلات الأنشطة والأمان الحساسة',
     categoryAr: 'الإدارة والأمان',
     adminAllowed: true,
-    supervisorAllowed: true,
     salesAllowed: false,
-    supportAllowed: false,
   },
 ];
 

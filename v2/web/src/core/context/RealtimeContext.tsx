@@ -14,7 +14,7 @@ import { completeLeadReminder, snoozeLeadReminder } from '../api/leads.api';
 import { ENV } from '../config/env';
 import { ActivityMonitor } from '../utils/presence';
 import { getOrCreateDeviceId } from '../utils/device-info';
-import { isAdminRole, isSupervisorRole } from '../utils/permissions';
+import { isAdminRole } from '../utils/permissions';
 import { playReminderChime, playWhatsAppChime } from '../utils/ringtone';
 import { useAuth } from './AuthContext';
 import { useDomains } from './DomainContext';
@@ -254,8 +254,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         const canSee =
           !data?.assigned_to ||
           data.assigned_to === user?.id ||
-          isAdminRole(user?.role) ||
-          isSupervisorRole(user?.role);
+          isAdminRole(user?.role);
         if (!canSee) return;
 
         setActiveLeadReminder(data);

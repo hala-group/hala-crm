@@ -217,7 +217,7 @@ export class DirectoryImportService {
   private async visible(tenantId: string, records: DirectoryRecord[], user: SessionUser): Promise<Set<string>> {
     const ids = records.map(({ id }) => id);
     if (user.role === UserRole.ADMIN || !ids.length) return new Set(ids);
-    const where = { and: [await this.directory.visibleTo(tenantId, user), { id: In(ids) }] };
+    const where = { and: [this.directory.visibleTo(tenantId, user), { id: In(ids) }] };
     return new Set((await this.records.find({ where, select: { id: true } })).map(({ id }) => id));
   }
 

@@ -18,7 +18,6 @@ describe('numbers given out in batches', () => {
   let api: Awaited<ReturnType<typeof startTestApp>>;
   let tenant_id: string;
   let admin: User;
-  let supervisor: User;
   let ali: User;
   let sara: User;
   let visas: Domain;
@@ -33,11 +32,10 @@ describe('numbers given out in batches', () => {
     const { db } = api;
     tenant_id = (await db.tenant()).id;
     admin = await db.user(tenant_id, { role: UserRole.ADMIN });
-    supervisor = await db.user(tenant_id, { role: UserRole.SALES_SUPERVISOR }, false);
     [visas, other] = [await db.domain(tenant_id, { name: 'Visas' }), await db.domain(tenant_id, { name: 'Other' })];
-    ali = await db.user(tenant_id, { name: 'Ali', supervisor_id: supervisor.id }, false);
-    sara = await db.user(tenant_id, { name: 'Sara', supervisor_id: supervisor.id }, false);
-    for (const { id } of [supervisor, ali, sara]) await db.member(tenant_id, visas.id, id);
+    ali = await db.user(tenant_id, { name: 'Ali' }, false);
+    sara = await db.user(tenant_id, { name: 'Sara' }, false);
+    for (const { id } of [ali, sara]) await db.member(tenant_id, visas.id, id);
     tourist = await db.save(Service, { tenant_id, domain_id: visas.id, name: 'Tourist visa' });
   });
 
@@ -148,7 +146,7 @@ describe('numbers given out in batches', () => {
     const assign = (user: User, assigned_to: string | null, id = leads[0].id) => api.request('PATCH', `/leads/${id}`, user, { assigned_to });
     expect((await assign(ali, sara.id)).status).toBe(400);
     expect((await assign(ali, null)).status).toBe(400);
-    expect((await assign(supervisor, sara.id)).status).toBe(200);
+    expect((await assign(admin, sara.id)).status).toBe(200);
     expect(await phonesOf(ali)).toEqual([phone(2)]);
     expect(await phonesOf(sara)).toEqual([]);
     expect((await api.request('DELETE', `/leads/${leads[1].id}`, admin)).status).toBeLessThan(300);
@@ -158,12 +156,6 @@ describe('numbers given out in batches', () => {
     await contact((await current(ali)).leads[0].id);
     expect((await assign(ali, sara.id, (await api.request('GET', '/leads', ali)).body.data
       .find(({ customer }: Body) => customer.phone === phone(3)).id)).status).toBe(200);
-
-    // A supervisor with a batch of their own is an employee here.
-    await give(list(1, 50), { user_ids: [supervisor.id] });
-    const [own] = (await current(supervisor)).leads;
-    expect((await assign(supervisor, ali.id, own.id)).status).toBe(400);
-    expect((await api.request('DELETE', `/leads/${own.id}`, supervisor)).status).toBe(400);
   });
 
   it('says why rows are refused, and leaves out numbers that somebody works on', async () => {
@@ -247,14 +239,11 @@ describe('numbers given out in batches', () => {
 
   it('is for administrators, and stores a list once', async () => {
     const id = (await review(list(1))).body.id;
-    for (const user of [supervisor, ali]) {
-      expect((await give(list(1), { id }, user)).status).toBe(403);
-      expect((await api.request('GET', '/lead-distributions', user)).status).toBe(403);
-      expect((await api.request('GET', `/lead-distributions/${id}/items`, user)).status).toBe(403);
-    }
-    const support = await api.db.user(tenant_id, { role: UserRole.TECH_SUPPORT }, false);
-    await api.db.member(tenant_id, visas.id, support.id);
-    for (const user_ids of [[], [support.id], [ali.id, ali.id]]) expect((await give(list(1), { user_ids })).status).toBe(400);
+    expect((await give(list(1), { id }, ali)).status).toBe(403);
+    expect((await api.request('GET', '/lead-distributions', ali)).status).toBe(403);
+    expect((await api.request('GET', `/lead-distributions/${id}/items`, ali)).status).toBe(403);
+    const outsider = await api.db.user(tenant_id, {}, false);
+    for (const user_ids of [[], [outsider.id], [ali.id, ali.id]]) expect((await give(list(1), { user_ids })).status).toBe(400);
     for (const batch_size of [0, 101, 1.5]) expect((await give(list(1), { batch_size })).status).toBe(400);
     for (const mapping of [{ name: 1 }, { phone: 7 }, { phone: 'length' }, { phone: 0, password: 1 }])
       expect((await give(list(1), { mapping })).status).toBe(400);

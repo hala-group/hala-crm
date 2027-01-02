@@ -9,14 +9,12 @@ describe('AuditLogService', () => {
   let db: TestDatabase;
   let service: AuditLogService;
   let company: Tenant;
-  let supervisor: User;
 
   beforeAll(async () => {
     db = await openTestDatabase();
     service = new AuditLogService(db.repository(AuditLog), db.repository(User), db.repository(Tenant));
     company = await db.tenant();
-    supervisor = await db.user(company.id, { role: UserRole.SALES_SUPERVISOR });
-    const member = await db.user(company.id, { name: 'Huda', supervisor_id: supervisor.id });
+    const member = await db.user(company.id, { name: 'Huda' });
     const stranger = await db.user(company.id);
     const entry = (user_id: string, action: AuditLogAction, module: string, values: Partial<AuditLog> = {}) =>
       db.save(AuditLog, { tenant_id: company.id, user_id, action, module, entity_type: 'Order', ...values });
@@ -33,8 +31,8 @@ describe('AuditLogService', () => {
   });
   afterAll(() => db?.close());
 
-  const total = async (filter: Partial<SearchAuditLogsDto>, user?: User) =>
-    (await service.search(company.id, filter as SearchAuditLogsDto, user)).meta.total;
+  const total = async (filter: Partial<SearchAuditLogsDto>) =>
+    (await service.search(company.id, filter as SearchAuditLogsDto)).meta.total;
 
   it('finds entries by every filter', async () => {
     expect(await total({})).toBe(4);
@@ -48,11 +46,6 @@ describe('AuditLogService', () => {
     expect(await total({ to_date: new Date(Date.now() - 1e8).toISOString() })).toBe(1);
     const { data } = await service.search(company.id, { search: 'huda', pageSize: 1 } as SearchAuditLogsDto);
     expect(data[0].user.name).toBe('Huda');
-  });
-
-  it('shows supervisors what their team did', async () => {
-    expect(await total({ include_logins: true }, supervisor)).toBe(2);
-    expect(await service.getStats(company.id, supervisor)).toMatchObject({ total_count: 2, critical_count: 0 });
   });
 
   it('counts entries, sensitive ones and active users', async () => {

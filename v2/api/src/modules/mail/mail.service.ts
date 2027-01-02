@@ -6,11 +6,13 @@ import { fileStore } from '../../common/storage';
 import { acrossDomains, InjectRepository, Repository } from '../../database';
 import type { Domain } from '../domains/entities/domain.entity';
 import { EmailMailbox, EmailMessage } from '../emails/entities/email.entities';
-import { accessOf, UnreadablePasswordError } from '../emails/mailbox-access';
+import { accessOf, mayUse, UnreadablePasswordError } from '../emails/mailbox-access';
 import { mailErrorCode, MailTransport, NotSentError } from '../emails/mail-transport';
 import type { Order } from '../orders/entities/order.entity';
 import { amountDue, amountText, dateText, InvoiceData } from '../pdf/invoice';
 import { PdfService } from '../pdf/pdf.service';
+import type { SessionUser } from '../session/session.service';
+import { UserRole } from '../users/entities/user.entity';
 
 export interface InvoiceSenders {
   mailboxes: { id: string; from_address: string; from_name: string | null }[];
@@ -86,12 +88,14 @@ export class MailService {
     if (!this.transporter) this.logger.warn('SMTP_HOST, SMTP_USER and SMTP_PASS are not set, so invoices leave only from connected mailboxes');
   }
 
-  /** The mailboxes of the user's domains, or `all`, and the usual one of this domain wherever it belongs. */
-  async senders(tenant_id: string, { invoice_mailbox_id }: Domain, all = false): Promise<InvoiceSenders> {
+  /** The mailboxes that the user may use, and the usual one of this domain wherever it belongs. Without a user: all. */
+  async senders(tenant_id: string, { invoice_mailbox_id }: Domain, user?: Pick<SessionUser, 'role' | 'userId'>): Promise<InvoiceSenders> {
     const find = () => this.mailboxes.find({ where: { tenant_id, is_active: true }, order: { created_at: 'ASC' } });
-    const own = await (all ? acrossDomains(find) : find());
-    const usual = invoice_mailbox_id
+    const isOpen = (mailbox: EmailMailbox) => !user || mayUse(mailbox, user);
+    const own = (await (!user || user.role === UserRole.ADMIN ? acrossDomains(find) : find())).filter(isOpen);
+    const chosen = invoice_mailbox_id
       ? await acrossDomains(() => this.mailboxes.findOne({ where: { id: invoice_mailbox_id, tenant_id, is_active: true } })) : null;
+    const usual = chosen && isOpen(chosen) ? chosen : null;
     const offered = usual && !own.some(({ id }) => id === usual.id) ? [usual, ...own] : own;
     return {
       mailboxes: offered.map(({ id, from_address, from_name }) => ({ id, from_address, from_name })),

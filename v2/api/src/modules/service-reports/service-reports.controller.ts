@@ -14,7 +14,7 @@ import { ServiceReportsService } from './service-reports.service';
 @ApiTags('service-reports')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.ADMIN, UserRole.SALES_SUPERVISOR, UserRole.SALES_REP)
+@Roles(UserRole.ADMIN, UserRole.SALES_REP)
 @Controller('service-reports')
 export class ServiceReportsController {
   constructor(private readonly reports: ServiceReportsService) {}

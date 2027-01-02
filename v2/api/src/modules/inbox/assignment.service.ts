@@ -79,11 +79,9 @@ export class AssignmentService {
     return conversation;
   }
 
-  /** The users this one decides for: everyone, the own team, or only themselves. */
+  /** The users this one decides for: everyone, or only themselves. */
   private async usersWithin(tenant_id: string, { userId, role }: SessionUser): Promise<User[]> {
     if (role === UserRole.ADMIN) return this.users.find({ where: { tenant_id } });
-    if (role === UserRole.SALES_SUPERVISOR)
-      return this.users.find({ where: [{ tenant_id, id: userId }, { tenant_id, supervisor_id: userId }] });
     return this.users.find({ where: { tenant_id, id: userId } });
   }
 

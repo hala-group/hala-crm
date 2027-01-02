@@ -5,7 +5,7 @@ import { DomainProvider } from './core/context/DomainContext';
 import { GeoLookupProvider } from './core/context/GeoLookupContext';
 import { NotificationsProvider } from './core/context/NotificationsContext';
 import { RealtimeProvider } from './core/context/RealtimeContext';
-import { getDefaultHomeRoute, hasAnyRole } from './core/utils/permissions';
+import { hasAnyRole } from './core/utils/permissions';
 import { AppShell } from './layout/AppShell';
 import { CallingTimeModal } from './layout/components/CallingTimeModal';
 import { AnnouncementsPage } from './features/announcements/AnnouncementsPage';
@@ -47,7 +47,7 @@ function ProtectedRoute({
   // Amounts and phone numbers cannot be shown before the currency and country are known.
   if (!ready) return <div className="empty-box">جاري التحميل...</div>;
   if (allowedRoles && !hasAnyRole(user?.role, allowedRoles)) {
-    return <Navigate to={getDefaultHomeRoute(user?.role)} replace />;
+    return <Navigate to="/" replace />;
   }
   return <>{children}</>;
 }
@@ -92,7 +92,7 @@ export function App() {
                     path="/leads"
                     element={
                       <ProtectedRoute
-                        allowedRoles={['admin', 'sales_supervisor', 'supervisor', 'sales_rep']}
+                        allowedRoles={['admin', 'sales_rep']}
                       >
                         <AppShell title="العملاء المحتملون">
                           <LeadsPage />
@@ -124,7 +124,7 @@ export function App() {
                     path="/directory/companies"
                     element={
                       <ProtectedRoute
-                        allowedRoles={['admin', 'sales_supervisor', 'supervisor', 'sales_rep']}
+                        allowedRoles={['admin', 'sales_rep']}
                       >
                         <AppShell title="دليل الشركات">
                           <DirectoryPage kind="company" />
@@ -136,7 +136,7 @@ export function App() {
                     path="/directory/individuals"
                     element={
                       <ProtectedRoute
-                        allowedRoles={['admin', 'sales_supervisor', 'supervisor', 'sales_rep']}
+                        allowedRoles={['admin', 'sales_rep']}
                       >
                         <AppShell title="دليل الأفراد">
                           <DirectoryPage kind="individual" />
@@ -227,7 +227,7 @@ export function App() {
                     path="/performance/*"
                     element={
                       <ProtectedRoute
-                        allowedRoles={['admin', 'sales_supervisor', 'supervisor']}
+                        allowedRoles={['admin']}
                       >
                         <AppShell title="أداء الفريق">
                           <PerformancePage />
@@ -239,7 +239,7 @@ export function App() {
                     path="/service-reports"
                     element={
                       <ProtectedRoute
-                        allowedRoles={['admin', 'sales_supervisor', 'supervisor', 'sales_rep']}
+                        allowedRoles={['admin', 'sales_rep']}
                       >
                         <AppShell title="تقارير الخدمات">
                           <ServiceReportsPage />

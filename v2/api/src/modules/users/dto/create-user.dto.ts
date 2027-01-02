@@ -31,11 +31,6 @@ export class CreateUserDto {
   @IsOptional()
   phone?: string;
 
-  @ApiPropertyOptional({ description: 'Direct supervisor user ID for sales reps' })
-  @IsString()
-  @IsOptional()
-  supervisor_id?: string;
-
   @ApiPropertyOptional({ description: 'Exclude test/sandbox account from reports' })
   @IsBoolean()
   @IsOptional()

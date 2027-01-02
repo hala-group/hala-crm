@@ -7,7 +7,6 @@ import {
   Plus,
   ShieldBan,
   ShieldCheck,
-  UserCheck,
   UserCog,
 } from 'lucide-react';
 import type { TeamUser } from '../../../core/api/users.api';
@@ -40,7 +39,6 @@ export interface TeamTabProps {
   onSelectUser: (user: TeamUser) => void;
   onCreateUser: () => void;
   onChangeRole: (user: TeamUser) => void;
-  onAssignSupervisor: (user: TeamUser) => void;
   onOpenReassign: (sourceUserId?: string) => void;
   onResetPassword: (user: TeamUser) => void;
   onToggleTestAccount: (user: TeamUser) => void;
@@ -76,7 +74,6 @@ export function TeamTab({
   onSelectUser,
   onCreateUser,
   onChangeRole,
-  onAssignSupervisor,
   onOpenReassign,
   onResetPassword,
   onToggleTestAccount,
@@ -91,9 +88,7 @@ export function TeamTab({
   const roleCounts = useMemo(() => {
     const map: Record<string, number> = {
       admin: 0,
-      sales_supervisor: 0,
       sales_rep: 0,
-      tech_support: 0,
     };
     let active = 0;
     for (const u of users) {
@@ -101,17 +96,6 @@ export function TeamTab({
       if (u.role in map) map[u.role]++;
     }
     return { map, active };
-  }, [users]);
-
-  const hasAnySupervisor = useMemo(
-    () => users.some((u) => Boolean(u.supervisor_id || u.supervisor)),
-    [users],
-  );
-
-  const supervisorNameMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const u of users) m.set(u.id, u.name);
-    return m;
   }, [users]);
 
   const filteredUsers = useMemo(() => {
@@ -224,7 +208,6 @@ export function TeamTab({
               <TableHeaderCell>العضو</TableHeaderCell>
               <TableHeaderCell>الدور الوظيفي</TableHeaderCell>
               <TableHeaderCell>المجالات</TableHeaderCell>
-              {hasAnySupervisor && <TableHeaderCell>المشرف المباشر</TableHeaderCell>}
               <TableHeaderCell>الحضور والاتصال</TableHeaderCell>
               <TableHeaderCell>الحالة</TableHeaderCell>
               <TableHeaderCell style={{ width: 56 }} aria-label="الإجراءات" />
@@ -232,10 +215,6 @@ export function TeamTab({
           </TableHead>
           <TableBody>
             {filteredUsers.map((u) => {
-              const supervisorLabel =
-                u.supervisor?.name ||
-                (u.supervisor_id ? supervisorNameMap.get(u.supervisor_id) : null) ||
-                '—';
               const presence = formatPresenceLabel(u);
               const isInvited = u.status === 'invited';
 
@@ -276,13 +255,6 @@ export function TeamTab({
                       {u.role === 'admin' ? 'كل المجالات' : namesOfUser(u.id).join('، ') || 'بلا مجال'}
                     </span>
                   </TableCell>
-                  {hasAnySupervisor && (
-                    <TableCell>
-                      <span style={{ color: 'var(--stripe-ink-secondary)', fontSize: 13 }}>
-                        {supervisorLabel}
-                      </span>
-                    </TableCell>
-                  )}
                   <TableCell>
                     <span
                       className="settings-presence-cell"
@@ -330,12 +302,6 @@ export function TeamTab({
                           label: 'تعديل الدور',
                           icon: <UserCog size={14} />,
                           onSelect: () => onChangeRole(u),
-                        },
-                        {
-                          id: 'assign-supervisor',
-                          label: 'تعيين المشرف',
-                          icon: <UserCheck size={14} />,
-                          onSelect: () => onAssignSupervisor(u),
                         },
                         {
                           id: 'reassign-data',

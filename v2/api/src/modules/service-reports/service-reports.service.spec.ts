@@ -26,7 +26,7 @@ describe('service reports', () => {
   let company: Tenant;
   let [visas, software]: Domain[] = [];
   let [tourist, study, site, stopped]: Service[] = [];
-  let [admin, supervisor, rep, other]: User[] = [];
+  let [admin, colleague, rep, other]: User[] = [];
   const logged = vi.fn(async () => null);
 
   /** Runs as this user would: with the domains given to them. */
@@ -51,8 +51,8 @@ describe('service reports', () => {
     [tourist, study] = [await service(visas, 'Tourist'), await service(visas, 'Study')];
     [site, stopped] = [await service(software, 'Site'), await service(software, 'Stopped', false)];
     admin = await db.user(id, { role: UserRole.ADMIN });
-    supervisor = await db.user(id, { role: UserRole.SALES_SUPERVISOR }, false);
-    rep = await db.user(id, { supervisor_id: supervisor.id }, false);
+    colleague = await db.user(id, {}, false);
+    rep = await db.user(id, {}, false);
     other = await db.user(id, {}, false);
 
     const lead = async (
@@ -85,7 +85,7 @@ describe('service reports', () => {
     await lead(rep, visas, LeadStage.CLOSED, null, [[tourist, InterestStatus.NOT_INTERESTED]]);
     await lead(other, visas, LeadStage.INTERESTED, 'facebook', [[study]]);
     await lead(null, visas, LeadStage.NEW, '');
-    const early = await lead(supervisor, visas, LeadStage.NEGOTIATION, 'whatsapp', [[study, InterestStatus.INTERESTED, ago(40)]]);
+    const early = await lead(colleague, visas, LeadStage.NEGOTIATION, 'whatsapp', [[study, InterestStatus.INTERESTED, ago(40)]]);
     const web = await lead(other, software, LeadStage.CONVERTED, 'website', [[site, InterestStatus.ORDERED]]);
     // Contacted, but no service chosen. A plain note is not a contact.
     await lead(rep, visas, LeadStage.NEW, 'whatsapp', [], new Date());
@@ -97,8 +97,8 @@ describe('service reports', () => {
     await order(rep, visas, both, [[tourist, 10], [study, 20]], { status: OrderStatus.COMPLETED });
     await order(rep, visas, both, [[study, 9000]], { status: OrderStatus.CANCELLED });
     await order(other, software, web, [[site, 300]]);
-    await order(supervisor, visas, null, [[tourist, 40]]);
-    await order(supervisor, visas, early, [[study, 70]], { is_historical: true, historical_order_date: ago(35) });
+    await order(colleague, visas, null, [[tourist, 40]]);
+    await order(colleague, visas, early, [[study, 70]], { is_historical: true, historical_order_date: ago(35) });
 
     // Must never appear in any figure.
     const foreign = await db.tenant();
@@ -136,8 +136,8 @@ describe('service reports', () => {
     expect(numbers(before.total)).toEqual([1, 0, 0, 1, 70]);
     // The team report uses the same sales, with the extra charge of each order.
     const performance = new PerformanceService(db.repository(Order), db.repository(Lead), db.repository(User), db.repository(Tenant));
-    const team = await as(admin, null, (user) => performance.getLeaderboard(company.id, { endDate: ago(30).toISOString() }, user));
-    expect(team.map(({ userId, revenue }) => [userId, revenue])).toEqual([[supervisor.id, 95]]);
+    const team = await as(admin, null, () => performance.getLeaderboard(company.id, { endDate: ago(30).toISOString() }));
+    expect(team.map(({ userId, revenue }) => [userId, revenue])).toEqual([[colleague.id, 95]]);
   });
 
   it('filters by source, employee and service', async () => {
@@ -152,7 +152,6 @@ describe('service reports', () => {
     const own = await report(rep, [visas]);
     expect(own.services.map(({ name }) => name).toSorted()).toEqual(['Study', 'Tourist']);
     expect([numbers(own.total), own.withoutService]).toEqual([[2, 1, 50, 2, 180.3], 1]);
-    expect(numbers((await report(supervisor, [visas])).total)).toEqual([3, 1, 33.3, 4, 290.3]);
     // Asking for somebody else, or for a service of another domain, opens nothing.
     expect(numbers((await report(rep, [visas], { user_id: other.id })).total)).toEqual([0, 0, 0, 0, 0]);
     await expect(report(rep, [visas], { service_id: site.id })).rejects.toThrow('الخدمة غير موجودة');
@@ -165,8 +164,6 @@ describe('service reports', () => {
     const all = await as(admin, null, (user) => reports.options(company.id, user));
     expect(all.sources.map(({ value }) => value).toSorted()).toEqual(['facebook', 'other', 'website', 'whatsapp']);
     expect(all.employees).toHaveLength(4);
-    const team = await as(supervisor, [visas], (user) => reports.options(company.id, user));
-    expect(team.employees.map(({ id }) => id).toSorted()).toEqual([supervisor.id, rep.id].toSorted());
     const own = await as(rep, [visas], (user) => reports.options(company.id, user));
     expect([own.employees, own.services.length]).toEqual([[], 2]);
     expect(own.sources.map(({ value }) => value).toSorted()).toEqual(['other', 'whatsapp']);
@@ -174,7 +171,7 @@ describe('service reports', () => {
 
   it('gives the same numbers in the report, the lists behind them and the Excel file', async () => {
     const filters: ServiceReportFilterDto[] = [{}, lastWeek, { source: 'whatsapp' }, { source: 'other' }, { user_id: rep.id }];
-    const users: [User, Domain[] | null][] = [[admin, null], [admin, [software]], [supervisor, [visas]], [rep, [visas]]];
+    const users: [User, Domain[] | null][] = [[admin, null], [admin, [software]], [rep, [visas]]];
     for (const [user, domains] of users)
       // Everyone goes through the same filters, so the administrator alone tries all of them.
       for (const filter of domains ? filters.slice(0, 2) : filters)
