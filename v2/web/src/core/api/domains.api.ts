@@ -59,8 +59,10 @@ export interface DomainAccount {
   status: 'active' | 'inactive';
   connection: WhatsAppConnection;
   is_default: boolean;
-  /** Moved to another domain; its earlier conversations stay here. */
+  /** Moved to another domain; its earlier conversations are still here. */
   moved: boolean;
+  /** How many conversations it has in this domain. */
+  conversations: number;
 }
 
 export interface DomainMember extends NumberAccess {

@@ -299,6 +299,11 @@ export function updateWhatsAppAccount(id: string, dto: Partial<WhatsAppAccountIn
   return apiRequest(`/whatsapp/accounts/${id}`, { method: 'PUT', body: JSON.stringify(dto) });
 }
 
+/** Brings the earlier conversations of a moved number to its present domain. */
+export function moveConversations(id: string, from_domain_id: string): Promise<{ moved: number }> {
+  return apiRequest(`/inbox/accounts/${id}/move-conversations`, { method: 'POST', body: JSON.stringify({ from_domain_id }) });
+}
+
 export async function deleteWhatsAppAccount(id: string): Promise<void> {
   await apiRequest(`/whatsapp/accounts/${id}`, { method: 'DELETE' });
 }

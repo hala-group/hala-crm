@@ -90,6 +90,11 @@ export class InboxGateway implements OnGatewayInit, OnGatewayConnection {
     this.audience(conversation).emit('conversation_updated', conversation);
   }
 
+  /** Conversations of this place came or went, so open pages read everything again. */
+  emitAccessChanged(place: Place) {
+    this.audience(place).emit('access_changed');
+  }
+
   emitMessageStatusUpdated(
     conversation: Place,
     data: {

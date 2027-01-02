@@ -65,7 +65,7 @@ export class WhatsappService {
     const account = await this.find(tenantId, id);
     const old_values = settingsOf(account);
     if (dto.domain_id && dto.domain_id !== account.domain_id) {
-      // Older conversations stay in the domain they were held in.
+      // Older conversations stay in the domain they were held in, until ConversationMoveService brings them.
       await this.domainsService.forNewRecord(tenantId, dto.domain_id);
       account.is_default = false;
     }

@@ -17,7 +17,8 @@ export interface WhatsAppAccountModalProps {
   saving: boolean;
   saveError: string | null;
   onClose: () => void;
-  onSave: (dto: WhatsAppAccountInput) => Promise<void>;
+  /** `withConversations`: the number moves, and its earlier conversations with it. */
+  onSave: (dto: WhatsAppAccountInput, withConversations: boolean) => Promise<void>;
 }
 
 export function WhatsAppAccountModal({
@@ -35,6 +36,7 @@ export function WhatsAppAccountModal({
   const [name, setName] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [status, setStatus] = useState<WhatsAppAccountItem['status']>('active');
+  const [withConversations, setWithConversations] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,16 +46,19 @@ export function WhatsAppAccountModal({
     // The first number of a domain is the one its new conversations start from.
     setIsDefault(account ? account.is_default : !accounts.some(({ domain_id }) => domain_id === initialDomainId));
     setStatus(account?.status ?? 'active');
+    setWithConversations(false);
     setFormError(null);
     // The list may reload while the form is open; what was typed must stay.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, account?.id, initialDomainId]);
 
+  const isMoving = Boolean(account) && domainId !== account?.domain_id;
+
   const handleSubmit = async () => {
     if (!domainId) return setFormError('يرجى اختيار مجال الرقم.');
     if (!name.trim()) return setFormError('اسم الرقم مطلوب.');
     setFormError(null);
-    await onSave({ domain_id: domainId, name: name.trim(), is_default: isDefault, status });
+    await onSave({ domain_id: domainId, name: name.trim(), is_default: isDefault, status }, isMoving && withConversations);
   };
 
   return (
@@ -91,10 +96,23 @@ export function WhatsAppAccountModal({
             .filter(({ id, is_active }) => is_active || id === account?.domain_id)
             .map(({ id, name: label }) => ({ value: id, label }))}
         />
-        {account && domainId !== account.domain_id && (
-          <Alert tone="info">
-            المحادثات الجديدة على هذا الرقم ستدخل المجال الجديد، وتبقى محادثاته السابقة في مجالها الحالي.
-          </Alert>
+        {isMoving && (
+          <>
+            <Select
+              label="المحادثات السابقة لهذا الرقم"
+              value={withConversations ? 'move' : 'stay'}
+              onChange={(value) => setWithConversations(value === 'move')}
+              options={[
+                { value: 'stay', label: 'تبقى في مجالها الحالي' },
+                { value: 'move', label: 'تُنقل مع الرقم إلى المجال الجديد' },
+              ]}
+            />
+            <Alert tone="info">
+              {withConversations
+                ? 'سيراها موظفو المجال الجديد المسموح لهم بهذا الرقم، ولن يراها موظفو المجال الحالي. العملاء المحتملون والطلبات يبقون في مجالهم.'
+                : 'يدخل العملاء الجدد المجال الجديد، أما العملاء السابقون فتبقى محادثاتهم ورسائلهم الجديدة في المجال الحالي.'}
+            </Alert>
+          </>
         )}
         <TextField
           label="اسم الرقم داخل النظام *"

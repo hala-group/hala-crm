@@ -46,6 +46,7 @@ Numbers are linked by scanning a QR code from the phone, under Settings → Inte
 - If it stops, messages written in the interface wait and are sent when it starts again. Those older than an hour are marked as failed instead, and can be sent again by hand.
 - Do not run a number in v2 and in the current Hala system at the same time.
 - Groups, broadcasts, reactions, calls and messages from before linking are not brought in. Opening a conversation in the CRM does not mark it as read on WhatsApp.
+- When a number moves to another domain, the administrator chooses whether its earlier conversations stay or move too. For numbers that moved before, the old domain has a button "نقل المحادثات" (`POST /api/inbox/accounts/:id/move-conversations`). Leads and orders always stay.
 - Labels of WhatsApp are read from the phone, shown on the conversations and used to filter them. They are changed on the phone only.
 
 ## E-mail

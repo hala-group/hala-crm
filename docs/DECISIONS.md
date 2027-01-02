@@ -282,3 +282,9 @@
   - A mailbox is used by everyone in its domain, as before, or only by the employees that an administrator chooses among them. Administrators always use all.
   - Whoever does not use a mailbox does not see its e-mail and cannot answer or send from it, invoices included.
   - Someone who leaves the domain loses the mailbox too, although chosen. Invoices that leave by themselves with a new order do not depend on this choice.
+
+- **Moving conversations with their number (2027-01-02), asked for by the user, recorded before the work.** Until now, old conversations always stayed in their domain when a number moved, also for new messages of the same customers.
+  - When an administrator moves a number, they choose whether its earlier conversations stay or move too. Staying is the default, since moving shows them to other employees. Numbers that moved before get a button in the settings of their old domain.
+  - Messages, files and labels go with a conversation. Its customer becomes visible in the new domain and stays in the old one. Leads and orders stay, because their services belong to the old domain, so the conversation is no longer linked to its lead.
+  - The assigned employee stays only if they can open the conversation in its new domain. Nobody gets access to the number by this: employees of the old domain lose these conversations unless they have the new domain and the number there.
+  - The activity log names the number, both domains and how many conversations moved.

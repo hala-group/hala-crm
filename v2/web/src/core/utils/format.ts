@@ -108,7 +108,7 @@ export function formatDateTimeShort(dateInput: Date | string | null | undefined)
 
 const arPluralRules = new Intl.PluralRules('ar');
 
-export type ArabicUnit = 'minute' | 'hour' | 'day' | 'number';
+export type ArabicUnit = 'minute' | 'hour' | 'day' | 'number' | 'conversation';
 
 /**
  * Formats an Arabic singular/dual/plural unit using Intl.PluralRules('ar')
@@ -129,6 +129,12 @@ export function formatArabicUnit(unit: ArabicUnit, count: number): string {
     if (n === 1) return 'رقم واحد';
     if (n === 2) return 'رقمين';
     return rule === 'few' ? `${n} أرقام` : `${n} رقم`;
+  }
+
+  if (unit === 'conversation') {
+    if (n === 1) return 'محادثة واحدة';
+    if (n === 2) return 'محادثتان';
+    return rule === 'few' ? `${n} محادثات` : `${n} محادثة`;
   }
 
   if (unit === 'hour') {

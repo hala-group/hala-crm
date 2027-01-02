@@ -92,7 +92,7 @@ export class DomainsService {
   /** A domain with its services, numbers and members, for its settings page. */
   async findDetails(tenantId: string, id: string) {
     const domain = await this.find(tenantId, id);
-    const [services, accounts, members] = await Promise.all([
+    const [services, { accounts, conversations }, members] = await Promise.all([
       this.services.find({ where: { tenant_id: tenantId, domain_id: id }, order: byOrder }),
       this.accountsOf(tenantId, id),
       this.members.find({ where: { tenant_id: tenantId, domain_id: id }, relations: { user: true } }),
@@ -102,6 +102,7 @@ export class DomainsService {
       services,
       accounts: accounts.map(({ id: accountId, name, phone_number, status, connection, is_default, domain_id }) => ({
         id: accountId, name, phone_number, status, connection, is_default, moved: domain_id !== id,
+        conversations: conversations.get(accountId) ?? 0,
       })),
       members: members
         .map(({ user, user_id, all_accounts, account_ids }) => ({
@@ -281,7 +282,7 @@ export class DomainsService {
   private async storeMember(
     tenantId: string, domainId: string, userId: string, { all_accounts = false, account_ids = [] }: MemberAccessDto,
   ): Promise<DomainMember> {
-    const known = new Set((await this.accountsOf(tenantId, domainId)).map(({ id }) => id));
+    const known = new Set((await this.accountsOf(tenantId, domainId)).accounts.map(({ id }) => id));
     if (!all_accounts && account_ids.some((id) => !known.has(id)))
       throw new BadRequestException('أحد الأرقام المحددة لا يتبع هذا المجال');
     const key = { tenant_id: tenantId, domain_id: domainId, user_id: userId };
@@ -291,16 +292,17 @@ export class DomainsService {
     return this.members.save(member);
   }
 
-  /** The numbers of the domain, and moved ones whose older conversations stayed here. */
-  private async accountsOf(tenantId: string, domainId: string): Promise<WhatsappAccount[]> {
-    const used = await this.conversations.aggregate<{ _id: string }>(
+  /** The numbers of the domain, and moved ones whose older conversations stayed here, with how many each has here. */
+  private async accountsOf(tenantId: string, domainId: string) {
+    const used = await this.conversations.aggregate<{ _id: string; count: number }>(
       { tenant_id: tenantId, domain_id: domainId },
-      [{ $group: { _id: '$whatsapp_account_id' } }],
+      [{ $group: { _id: '$whatsapp_account_id', count: { $sum: 1 } } }],
     );
-    return this.accounts.find({
+    const accounts = await this.accounts.find({
       where: { tenant_id: tenantId, or: [{ domain_id: domainId }, { id: In(used.map(({ _id }) => _id)) }] },
       order: { is_default: 'DESC', name: 'ASC' },
     });
+    return { accounts, conversations: new Map(used.map(({ _id, count }) => [_id, count])) };
   }
 
   private async find(tenantId: string, id: string): Promise<Domain> {

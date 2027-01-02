@@ -1,32 +1,38 @@
 import { IsObjectIdPipe } from '@nestjs/mongoose';
 import {
-  BadRequestException, Body, Controller, Get, Param, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors,
+  BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import type {} from 'multer';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant-id.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { sendStored } from '../../common/storage';
 import { MAX_MEDIA_BYTES } from '../../common/utils/media.util';
 import type { SessionUser } from '../session/session.service';
+import { UserRole } from '../users/entities/user.entity';
 import { AssignmentService } from './assignment.service';
+import { ConversationMoveService } from './conversation-move.service';
 import { AssignConversationDto, AssigneeChoicesDto } from './dto/assign-conversation.dto';
+import { MoveConversationsDto, MovedConversationsDto } from './dto/move-conversations.dto';
 import { SendFileDto, SendMessageDto, StartConversationDto } from './dto/send-message.dto';
 import { InboxService } from './inbox.service';
 import { LabelDto, LabelsService } from './labels.service';
 
 @ApiTags('Inbox & WhatsApp')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('inbox')
 export class InboxController {
   constructor(
     private readonly inboxService: InboxService,
     private readonly labels: LabelsService,
     private readonly assignment: AssignmentService,
+    private readonly conversationMove: ConversationMoveService,
   ) {}
 
   @Get('conversations')
@@ -110,6 +116,20 @@ export class InboxController {
     @CurrentUser() user: SessionUser,
   ) {
     return this.assignment.assign(tenantId, id, dto.user_id, user);
+  }
+
+  @Post('accounts/:id/move-conversations')
+  @HttpCode(200)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'نقل المحادثات السابقة لرقم نُقل إلى مجال آخر إلى مجاله الحالي' })
+  @ApiOkResponse({ type: MovedConversationsDto })
+  moveConversations(
+    @TenantId() tenantId: string,
+    @Param('id', IsObjectIdPipe) id: string,
+    @Body() dto: MoveConversationsDto,
+    @CurrentUser() user: SessionUser,
+  ): Promise<MovedConversationsDto> {
+    return this.conversationMove.move(tenantId, id, user.userId, dto.from_domain_id);
   }
 
   @Get('messages/:id/media')

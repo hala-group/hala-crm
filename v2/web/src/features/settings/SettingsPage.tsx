@@ -32,6 +32,7 @@ import {
   updateTenantSettings,
   uploadTenantLogo,
   updateUser,
+  moveConversations,
   updateWhatsAppAccount,
   type AuditLogItem,
   type AuditLogPaginationMeta,
@@ -67,6 +68,7 @@ import {
   UserFormModal,
   type UserFormState,
 } from './modals/TeamModals';
+import { formatArabicUnit } from '../../core/utils/format';
 import { DEFAULT_COMPANY } from '../../core/utils/company';
 import { DEFAULT_RENEWAL_TEMPLATE } from '../../core/utils/renewal-reminder';
 import type { SettingsTab } from './settings.constants';
@@ -691,13 +693,18 @@ export function SettingsPage() {
     setWaModalOpen(true);
   };
 
-  const handleSaveWhatsApp = async (dto: WhatsAppAccountInput) => {
+  const handleSaveWhatsApp = async (dto: WhatsAppAccountInput, withConversations: boolean) => {
     setWaSaving(true);
     setError(null);
     try {
       if (editingWaAccount) {
         await updateWhatsAppAccount(editingWaAccount.id, dto);
-        flashNotice('تم تحديث رقم واتساب بنجاح.');
+        // The number has moved by now, so a failure here must not look like one of the whole form.
+        const moved = withConversations
+          ? await moveConversations(editingWaAccount.id, editingWaAccount.domain_id).catch(() => null)
+          : undefined;
+        if (moved === null) setError('نُقل الرقم، لكن تعذر نقل محادثاته. يمكنك نقلها من صفحة المجال السابق.');
+        else flashNotice(moved?.moved ? `نُقل الرقم ومعه ${formatArabicUnit('conversation', moved.moved)}.` : 'تم تحديث رقم واتساب بنجاح.');
       } else {
         setLinkingWaAccount(await createWhatsAppAccount(dto));
       }

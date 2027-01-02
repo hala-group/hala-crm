@@ -472,4 +472,73 @@ describe('two domains of one company', () => {
     await api.db.member(tenantId, visas.domain.id, user.id, []);
     expect((await session())!.grants).toEqual([{ domainId: visas.domain.id, accountIds: [] }]);
   });
+
+  it('brings the earlier conversations of a moved number along when asked to', async () => {
+    const { db } = api;
+    const [from, to, third] = [await db.domain(tenantId), await db.domain(tenantId), await db.domain(tenantId)];
+    const [old, current, limited, everywhere] = await Promise.all(
+      ['old', 'current', 'limited', 'everywhere'].map((name) => db.user(tenantId, { name }, false)),
+    );
+    const account = await db.save(WhatsappAccount, { tenant_id: tenantId, domain_id: from.id, name: 'Line' });
+    await db.member(tenantId, from.id, old.id);
+    await db.member(tenantId, from.id, limited.id, [account.id]);
+    await db.member(tenantId, to.id, current.id);
+    for (const { id } of [from, to]) await db.member(tenantId, id, everywhere.id);
+    const part = { ...visas, records: { ...visas.records, accounts: account } } as Part;
+    for (const last of [1, 2, 3]) await incoming(part, `+1313999000${last}`, `talk ${last}`);
+
+    const talks = api.database.repository(Conversation);
+    const where = { tenant_id: tenantId, whatsapp_account_id: account.id };
+    const all = await talks.find({ where, order: { phone_number: 'ASC' } });
+    const lead = await db.lead(tenantId, all[0].customer_id, { domain_id: from.id, assigned_to: old.id });
+    await talks.update({ id: all[0].id, tenant_id: tenantId }, { lead_id: lead.id });
+    const path = `/inbox/accounts/${account.id}/move-conversations`;
+    for (const [talk, user] of [[all[0], limited], [all[1], everywhere], [all[2], admin]] as const)
+      expect((await send('POST', `/inbox/conversations/${talk.id}/assign`, admin, { user_id: user.id })).status).toBe(201);
+    await vi.waitFor(async () => expect((await send('GET', '/notifications/my-notifications', limited)).text).toContain(all[0].id));
+    // One stayed in a third domain.
+    await talks.update({ id: all[2].id, tenant_id: tenantId }, { domain_id: third.id });
+
+    const countOf = async (user: User) => (await send('GET', '/inbox/conversations', user)).body.total;
+    expect((await send('POST', path, admin, {})).body).toEqual({ moved: 1 }); // the one in the third domain
+    await talks.update({ id: all[2].id, tenant_id: tenantId }, { domain_id: third.id });
+    expect((await send('PUT', `/whatsapp/accounts/${account.id}`, admin, { domain_id: to.id })).status).toBe(200);
+    expect([await countOf(old), await countOf(limited), await countOf(current)]).toEqual([2, 2, 0]);
+    const details = async (id: string) => (await send('GET', `/domains/${id}`, admin)).body;
+    expect((await details(from.id)).accounts).toEqual([expect.objectContaining({ id: account.id, moved: true, conversations: 2 })]);
+
+    for (const user of [old, current, everywhere]) expect((await send('POST', path, user, {})).status).toBe(403);
+    expect((await send('POST', path, admin, { from_domain_id: 'x' })).status).toBe(400);
+    expect((await send('POST', `/inbox/accounts/${to.id}/move-conversations`, admin, {})).status).toBe(404);
+    expect((await send('POST', path, admin, { from_domain_id: to.id })).body).toEqual({ moved: 0 });
+    const reload = async (user: User) => {
+      const socket = await connect(user);
+      return new Promise((resolve) => void socket.once('access_changed', () => resolve(true)));
+    };
+    const sockets = [reload(old), reload(current)];
+    await vi.waitFor(async () => expect((await api.app.get(InboxGateway).server.fetchSockets()).length).toBeGreaterThanOrEqual(2));
+    // The domain chosen in the top bar does not matter.
+    expect((await send('POST', path, admin, { from_domain_id: from.id }, to.id)).body).toEqual({ moved: 2 });
+    await Promise.all(sockets);
+
+    expect([await countOf(old), await countOf(limited), await countOf(current), await countOf(everywhere)]).toEqual([0, 0, 2, 2]);
+    const after = await talks.find({ where, order: { phone_number: 'ASC' } });
+    expect(after.map((talk) => [talk.domain_id, talk.assigned_to, talk.lead_id])).toEqual([
+      [to.id, null, null], [to.id, everywhere.id, null], [third.id, admin.id, null],
+    ]);
+    expect((await send('GET', '/customers', current)).text).toContain('+13139990001');
+    expect((await send('GET', '/customers', old)).text).toContain('+13139990001');
+    expect((await send('GET', `/leads/${lead.id}`, old)).status).toBe(200);
+    expect((await send('GET', '/notifications/my-notifications', limited)).text).not.toContain(all[0].id);
+    expect((await details(from.id)).accounts).toEqual([]);
+    expect((await details(from.id)).members).toContainEqual(expect.objectContaining({ user_id: limited.id, account_ids: [] }));
+    await vi.waitFor(async () =>
+      expect((await send('POST', '/audit-logs/search', admin, { search: 'نقل محادثات الرقم (Line)' })).text).toContain(`وعددها 2`));
+
+    // New messages of the same customer arrive in the new domain.
+    await incoming(part, '+13139990001', 'again');
+    expect((await send('GET', '/inbox/conversations', current)).text).toContain('again');
+    expect((await send('POST', path, admin, {})).body).toEqual({ moved: 1 });
+    expect(await countOf(current)).toBe(3);
+  });
 });

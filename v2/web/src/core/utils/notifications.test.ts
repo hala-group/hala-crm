@@ -14,6 +14,9 @@ describe('Arabic Intl pluralization', () => {
     assert.equal(formatArabicUnit('day', 3), '3 أيام');
     assert.equal(formatArabicUnit('day', 5), '5 أيام');
     assert.deepEqual([1, 2, 3, 11].map((n) => formatArabicUnit('number', n)), ['رقم واحد', 'رقمين', '3 أرقام', '11 رقم']);
+    assert.deepEqual([1, 2, 3, 11, 100].map((n) => formatArabicUnit('conversation', n)), [
+      'محادثة واحدة', 'محادثتان', '3 محادثات', '11 محادثة', '100 محادثة',
+    ]);
     assert.equal(formatArabicUnit('day', 11), '11 يوماً');
   });
 

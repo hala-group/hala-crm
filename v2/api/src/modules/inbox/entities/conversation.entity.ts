@@ -18,7 +18,7 @@ export enum ConversationChannelType {
   WHATSAPP = 'whatsapp',
 }
 
-/** The talk of one customer with one number. It stays in its domain when the number moves to another one. */
+/** The talk of one customer with one number. When the number moves to another domain, it stays unless an administrator moves it too. */
 @Entity('conversations')
 @InDomains({ domain: 'domain_id', account: 'whatsapp_account_id' })
 @Index(['tenant_id', 'whatsapp_account_id', 'phone_number'], { unique: true })

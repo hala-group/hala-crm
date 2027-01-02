@@ -12,16 +12,17 @@ import {
   setDomainMember,
   updateDomain,
   updateDomainService,
+  type DomainAccount,
   type DomainDetails,
   type DomainMember,
   type DomainService,
   type NumberAccess,
   type ServiceInput,
 } from '../../../core/api/domains.api';
-import type { WhatsAppAccountItem } from '../../../core/api/settings.api';
+import { moveConversations, type WhatsAppAccountItem } from '../../../core/api/settings.api';
 import type { TeamUser } from '../../../core/api/users.api';
 import { useDomains } from '../../../core/context/DomainContext';
-import { matchesSearch, SEARCH_FROM } from '../../../core/utils/format';
+import { formatArabicUnit, matchesSearch, SEARCH_FROM } from '../../../core/utils/format';
 import { connectionBadge } from '../../../core/utils/whatsapp';
 import { Alert, Badge, Button, PageModule, SearchField, Select } from '../../../ui';
 import { AccountAccess } from '../../domains/AccountAccess';
@@ -123,6 +124,12 @@ export function DomainsTab({
     }
   };
 
+  const newDomainOf = (accountId: string) => {
+    const id = accounts.find((account) => account.id === accountId)?.domain_id;
+    const name = domains.find((domain) => domain.id === id)?.name;
+    return name ? `«${name}»` : 'مجال آخر';
+  };
+
   const ask = (next: Omit<Confirmation, 'onConfirm'>, request: () => Promise<unknown>, done: () => void) =>
     setConfirmation({
       ...next,
@@ -216,6 +223,21 @@ export function DomainsTab({
       },
       () => deleteDomainService(service.domain_id, service.id),
       () => refresh('تم حذف الخدمة'),
+    );
+
+  // ---------------------------------------------------------------- Numbers
+
+  const askToMove = (account: DomainAccount) =>
+    ask(
+      {
+        title: 'نقل المحادثات',
+        message: `ستُنقل ${formatArabicUnit('conversation', account.conversations)} للرقم "${account.name}" إلى ${newDomainOf(account.id)}. `
+          + 'سيراها هناك الموظفون المسموح لهم بهذا الرقم، ولن يراها موظفو هذا المجال. العملاء المحتملون والطلبات يبقون هنا.',
+        confirmText: 'نقل المحادثات',
+        destructive: false,
+      },
+      () => moveConversations(account.id, openId ?? ''),
+      () => refresh('نُقلت المحادثات'),
     );
 
   // ---------------------------------------------------------------- Members
@@ -419,11 +441,17 @@ export function DomainsTab({
                   </span>
                   <span className="domain-muted">
                     {account.moved
-                      ? 'نُقل إلى مجال آخر، ومحادثاته السابقة باقية هنا'
+                      ? `نُقل إلى ${newDomainOf(account.id)}، وبقيت له هنا ${formatArabicUnit('conversation', account.conversations)}`
                       : connectionBadge(account).label}
                   </span>
                 </div>
-                {!account.moved && (
+                {account.moved ? (
+                  <div className="domain-row-actions">
+                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => askToMove(account)}>
+                      نقل المحادثات
+                    </Button>
+                  </div>
+                ) : (
                   <div className="domain-row-actions">
                     {account.status === 'active' && ['unlinked', 'linking'].includes(account.connection) && (
                       <Button variant="secondary" size="sm" onClick={() => onLinkNumber(account.id)}>
